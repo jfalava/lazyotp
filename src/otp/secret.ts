@@ -23,6 +23,6 @@ export function looksLikeSecretInput(input: string): boolean {
     return true;
   }
 
-  const normalized = input.toUpperCase().replace(/[\s-]/g, "");
+  const normalized = input.toUpperCase().replaceAll(/[\s-]/g, "");
   return normalized.length >= 16 && /^[A-Z2-7]+=*$/.test(normalized);
 }

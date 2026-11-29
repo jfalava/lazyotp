@@ -6,8 +6,6 @@ import type { CliOptions } from "../shared/types.ts";
 import { REPO, VERSION } from "../shared/constants.ts";
 import { printLine } from "../shared/output.ts";
 
-declare const Bun: typeof import("bun");
-
 export type ReleaseAsset = {
   name: string;
   browser_download_url: string;
@@ -18,7 +16,7 @@ export type Release = {
   assets: ReleaseAsset[];
 };
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 function apiBase(): string {
   return process.env["LAZYOTP_API_URL"] ?? `https://api.github.com/repos/${REPO}`;
@@ -82,9 +80,11 @@ async function fetchWithTimeout(
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
-      throw new Error(`${requestLabel}: request timed out after ${timeoutMs}ms`);
+      throw new Error(`${requestLabel}: request timed out after ${timeoutMs}ms`, {
+        cause: error,
+      });
     }
-    throw new Error(`${requestLabel}: ${formatErrorMessage(error)}`);
+    throw new Error(`${requestLabel}: ${formatErrorMessage(error)}`, { cause: error });
   } finally {
     clearTimeout(timer);
   }
@@ -102,6 +102,8 @@ async function fetchLatestRelease(timeoutMs: number): Promise<Release> {
   if (!response.ok) {
     throw new Error(`Failed to fetch latest release: ${response.status}`);
   }
+  // SAFETY: GitHub's releases API returns this shape; selectAssetOrThrow and the checksum
+  // step reject a release whose assets do not match.
   return (await response.json()) as Release;
 }
 
@@ -222,10 +224,10 @@ function uint32(view: DataView, offset: number): number {
 
 function findZipEndOffset(archive: Uint8Array, view: DataView): number {
   const minimumEndRecordSize = 22;
-  const maximumCommentSize = 0xffff;
+  const maximumCommentSize = 0xff_ff;
   const searchStart = Math.max(0, archive.length - minimumEndRecordSize - maximumCommentSize);
   for (let offset = archive.length - minimumEndRecordSize; offset >= searchStart; offset -= 1) {
-    if (uint32(view, offset) === 0x06054b50) {
+    if (uint32(view, offset) === 0x06_05_4b_50) {
       return offset;
     }
   }
@@ -271,7 +273,7 @@ function readZipEntryBounds(view: DataView, offset: number): ZipEntryBounds {
 }
 
 function readZipEntry(archive: Uint8Array, view: DataView, offset: number): ZipEntry {
-  if (uint32(view, offset) !== 0x02014b50) {
+  if (uint32(view, offset) !== 0x02_01_4b_50) {
     throw new Error("Downloaded release has an invalid ZIP entry.");
   }
   const bounds = readZipEntryBounds(view, offset);
@@ -289,7 +291,7 @@ function readZipEntry(archive: Uint8Array, view: DataView, offset: number): ZipE
 }
 
 function readCompressedZipEntry(archive: Uint8Array, view: DataView, entry: ZipEntry): Uint8Array {
-  if (uint32(view, entry.localFileOffset) !== 0x04034b50) {
+  if (uint32(view, entry.localFileOffset) !== 0x04_03_4b_50) {
     throw new Error("Downloaded release has an invalid executable entry.");
   }
   const localFileNameLength = uint16(view, entry.localFileOffset + 26);

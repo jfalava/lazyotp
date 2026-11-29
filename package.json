@@ -26,6 +26,7 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "0.2.0",
     "@effect/tsgo": "0.74.1",
     "@oxlint/plugins": "1.95.0",
     "@types/node": "26.6.7",

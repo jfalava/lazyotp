@@ -1,7 +1,7 @@
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 function normalizeBase32Input(raw: string): string {
-  const input = raw.toUpperCase().replace(/[\s-]/g, "");
+  const input = raw.toUpperCase().replaceAll(/[\s-]/g, "");
   if (!input) {
     throw new Error("Secret cannot be empty");
   }
@@ -77,7 +77,7 @@ async function createHmacDigest(
 }
 
 function readTruncateOffset(hmac: Uint8Array): number {
-  const tail = hmac[hmac.length - 1];
+  const tail = hmac.at(-1);
   if (tail === undefined) {
     throw new Error("Failed to compute HMAC digest");
   }

@@ -4,8 +4,8 @@ import { runCli } from "./src/main.ts";
 import { isInteractionNotAllowedError } from "./src/shared/errors.ts";
 
 function readRuntimeArgv(): string[] {
-  const maybeBun = Reflect.get(globalThis, "Bun") as { argv?: string[] } | undefined;
-  return maybeBun?.argv?.slice(2) ?? process.argv.slice(2);
+  // Bun is absent when vitest runs this under Node.
+  return ("Bun" in globalThis ? Bun.argv : process.argv).slice(2);
 }
 
 await runCli(readRuntimeArgv()).catch((cause: unknown) => {

@@ -8,8 +8,8 @@ import {
   parseChecksums,
   selectChecksumAsset,
   verifyChecksum,
-  type Release,
 } from "./upgrade.ts";
+import type { Release } from "./upgrade.ts";
 
 function localEntryHeader(
   name: Buffer,
@@ -18,7 +18,7 @@ function localEntryHeader(
   method: number,
 ): Buffer {
   const header = Buffer.alloc(30);
-  header.writeUInt32LE(0x04034b50, 0);
+  header.writeUInt32LE(0x04_03_4b_50, 0);
   header.writeUInt16LE(method, 8);
   header.writeUInt32LE(compressed.length, 18);
   header.writeUInt32LE(uncompressedSize, 22);
@@ -33,7 +33,7 @@ function centralEntryHeader(
   method: number,
 ): Buffer {
   const header = Buffer.alloc(46);
-  header.writeUInt32LE(0x02014b50, 0);
+  header.writeUInt32LE(0x02_01_4b_50, 0);
   header.writeUInt16LE(method, 10);
   header.writeUInt32LE(compressed.length, 20);
   header.writeUInt32LE(uncompressedSize, 24);
@@ -43,7 +43,7 @@ function centralEntryHeader(
 
 function endRecord(centralSize: number, centralOffset: number): Buffer {
   const record = Buffer.alloc(22);
-  record.writeUInt32LE(0x06054b50, 0);
+  record.writeUInt32LE(0x06_05_4b_50, 0);
   record.writeUInt16LE(1, 8);
   record.writeUInt16LE(1, 10);
   record.writeUInt32LE(centralSize, 12);
@@ -91,7 +91,7 @@ function twoFileZip(nameA: string, nameB: string): Buffer {
   const centralOffset = localA.length + localB.length;
   const centralData = Buffer.concat([centralA, centralB]);
   const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt32LE(0x06_05_4b_50, 0);
   end.writeUInt16LE(2, 8);
   end.writeUInt16LE(2, 10);
   end.writeUInt32LE(centralData.length, 12);
@@ -202,8 +202,7 @@ describe("parseChecksums", () => {
   });
 
   it("normalizes back-slash paths to basename (BSD style)", () => {
-    const text =
-      "SHA256 (dist\\lazyotp-windows-x64.zip) = b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
+    const text = String.raw`SHA256 (dist\lazyotp-windows-x64.zip) = b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9`;
     const parsed = parseChecksums(text);
     expect(parsed.get("lazyotp-windows-x64.zip")).toBe(
       "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
