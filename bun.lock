@@ -7,7 +7,7 @@
       "devDependencies": {
         "@cloudflare/oxlint-config": "0.2.0",
         "@effect/tsgo": "0.74.1",
-        "@jfalava/ts-standard": "0.2.2",
+        "@jfalava/ts-standard": "0.2.3",
         "@oxlint/plugins": "1.95.0",
         "@types/node": "26.6.7",
         "bun-types": "1.4.5",
@@ -37,7 +37,7 @@
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.74.1", "", { "os": "win32", "cpu": "x64" }, "sha512-QK/FVrXElIXQlVyQFxFPFly2bobOZEfUILhoesyQf5xc4eHlxszD6JdskSjA1pLZYsFmcE+EH5uND//+J0Yn8g=="],
 
-    "@jfalava/ts-standard": ["@jfalava/ts-standard@0.2.2", "", { "bin": { "ts-standard": "src/cli.ts" } }, "sha512-ePXHQmCt6oEVwgb8Uaq/bIbFkj7RXkXC3C3Cftx76Bp59g9l59oG43Q0Whs7hPIkZogR6ZGOPOThxTRQoDTedg=="],
+    "@jfalava/ts-standard": ["@jfalava/ts-standard@0.2.3", "", { "bin": { "ts-standard": "src/cli.ts" } }, "sha512-vyb6y/rfyUT0+tFnHg9u50dHvA0Yxda28qcoBdbLGranL1LfHquPhPuHYHN8OLeDgLFS3TW8ncIV4YeA13+Hag=="],
 
     "@jridgewell/resolve-uri": ["@jridgewell/resolve-uri@3.1.3", "", {}, "sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g=="],
 
