@@ -11,5 +11,5 @@
   "experimentalSortPackageJson": {
     "sortScripts": true
   },
-  "ignorePatterns": ["node_modules/**", "tools/oxlint/anti-slop/**"]
+  "ignorePatterns": ["node_modules/**"]
 }

@@ -6,9 +6,9 @@ import type { DummyRule, DummyRuleMap, OxlintConfig } from "oxlint";
 // @cloudflare/oxlint-config is the base. `options` is root-only, so it is added back below.
 const { options: presetOptions, ...preset } = cloudflare;
 
-// The anti-slop rules the preset does not carry (tools/oxlint/anti-slop/UPSTREAM.md). Absolute
-// specifiers, as the preset uses, resolve the same from any config that spreads this one.
-const antiSlop = new URL("./tools/oxlint/anti-slop/", import.meta.url).pathname;
+// The anti-slop rules the preset does not carry, published by @jfalava/ts-standard. Absolute
+// paths, as the preset uses, resolve the same from any config that spreads this one.
+const antiSlop = new URL(import.meta.resolve("@jfalava/ts-standard/oxlint")).pathname;
 
 const plugins: NonNullable<OxlintConfig["plugins"]> = [
   ...(preset.plugins ?? []),
@@ -103,9 +103,6 @@ const ownRules: DummyRuleMap = {
 
 const antiSlopRules: DummyRuleMap = {
   "anti-slop/no-module-mocking": "error",
-  "anti-slop/no-runtime-typeof": "error",
-  "anti-slop/no-shape-in-symbol-names": "error",
-  "anti-slop/no-unknown-parameters": "error",
   "anti-slop/require-safety-comment-for-type-assertion": "error",
 };
 
@@ -116,9 +113,6 @@ const policyRules: DummyRuleMap = {
   "typescript/no-unsafe-type-assertion": "off",
   // Taste: `T[]` and `Array<T>` are both fine.
   "typescript/array-type": "off",
-  // anti-slop/no-unknown-parameters only accepts an unparsed `cause`, so catch callbacks keep that
-  // name.
-  "unicorn/catch-error-name": "off",
 };
 
 const rules: DummyRuleMap = {
@@ -139,12 +133,12 @@ const testStrictRules = [
 ].map((rule): [string, DummyRule] => [rule, rules[rule] ?? "off"]);
 
 // Type-aware linting over @cloudflare/oxlint-config, the @effect/tsgo recommended preset, the
-// anti-slop remainder and the project's own rules, which win where they overlap. `bun run lint`
+// anti-slop plugins and the project's own rules, which win where they overlap. `bun run lint`
 // also passes `--type-aware --type-check`.
 export default defineConfig({
   ...preset,
   plugins: plugins.filter((plugin, index) => plugins.indexOf(plugin) === index),
-  jsPlugins: [...(preset.jsPlugins ?? []), { name: "anti-slop", specifier: `${antiSlop}index.ts` }],
+  jsPlugins: [...(preset.jsPlugins ?? []), { name: "anti-slop", specifier: antiSlop }],
   // The preset turns oxlint's correctness category off.
   categories: { correctness: "error" },
   options: {
@@ -157,8 +151,6 @@ export default defineConfig({
     browser: false,
     es2022: true,
   },
-  // The anti-slop remainder is vendored; lint it where it comes from.
-  ignorePatterns: [...preset.ignorePatterns, "tools/oxlint/anti-slop/**"],
   overrides: [
     ...(preset.overrides ?? []),
     {
