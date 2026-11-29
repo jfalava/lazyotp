@@ -1,3 +1,10 @@
+## Commands
+
+- `bun run check` is the read-only gate. It never rewrites files.
+- `bun run fix` applies lint autofixes and formatting.
+- CI: `.github/workflows/ci.yml` runs `bun run check` on every push and pull request, and `main` should require its `check` job before merging. `check` is skipped only when the `changes` job reports documentation-only changes; if `changes` fails, `check` still runs. `.github/workflows/release.yml` releases on `v<version>` tags.
+- `README.md` lists every script and the documented exceptions.
+
 <!-- machine-memory:start -->
 
 ## Project memory
