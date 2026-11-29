@@ -1,8 +1,9 @@
 {
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
   "compilerOptions": {
     // Environment setup & latest features
     "lib": ["ESNext"],
-    "types": ["bun"],
+    "types": ["bun-types"],
     "target": "ESNext",
     "module": "Preserve",
     "moduleDetection": "force",
@@ -25,8 +26,10 @@
     // Some stricter flags (disabled by default)
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noPropertyAccessFromIndexSignature": false
+    "noPropertyAccessFromIndexSignature": false,
+
+    // Effect diagnostics, with the plugin's default exit policy.
+    "plugins": [{ "name": "@effect/language-service" }]
   },
-  "exclude": ["tools/oxlint/anti-slop/**"],
-  "types": ["@types/node", "bun-types"]
+  "include": ["*.ts", "src/**/*.ts"]
 }

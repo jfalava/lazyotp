@@ -9,30 +9,31 @@
   "module": "index.ts",
   "scripts": {
     "build": "mkdir -p dist && bun build --compile index.ts --outfile dist/lazyotp",
-    "build:all": "bun run build:darwin-arm64 && bun run build:darwin-x64 && bun run build:linux-x64 && bun run build:linux-arm64 && bun run build:windows-x64",
+    "build:all": "bun run build:darwin-arm64 && bun run build:linux-x64 && bun run build:linux-arm64 && bun run build:windows-x64",
     "build:darwin-arm64": "mkdir -p dist && bun build --compile --target=bun-darwin-arm64 index.ts --outfile dist/lazyotp-darwin-arm64",
-    "build:darwin-x64": "mkdir -p dist && bun build --compile --target=bun-darwin-x64 index.ts --outfile dist/lazyotp-darwin-x64",
     "build:linux-arm64": "mkdir -p dist && bun build --compile --target=bun-linux-arm64 index.ts --outfile dist/lazyotp-linux-arm64",
     "build:linux-x64": "mkdir -p dist && bun build --compile --target=bun-linux-x64 index.ts --outfile dist/lazyotp-linux-x64",
     "build:windows-x64": "mkdir -p dist && bun build --compile --target=bun-windows-x64 index.ts --outfile dist/lazyotp-windows-x64.exe",
-    "check": "oxlint --fix",
+    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test",
+    "fix": "bun run lint:fix && bun run format",
     "format": "oxfmt",
-    "lint": "oxlint",
-    "otp": "bun run index.ts",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-aware --type-check",
+    "lint:fix": "oxlint --type-aware --type-check --fix",
+    "prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint",
     "start": "bun run index.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "typescript": "7.0.2"
+    "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "devDependencies": {
+    "@effect/tsgo": "0.74.1",
     "@oxlint/plugins": "1.95.0",
     "@types/node": "26.6.7",
     "bun-types": "1.4.5",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
-    "oxlint-tsgolint": "7.0.2008",
+    "tsrs": "7.1.0-beta.tsrs5",
     "vitest": "5.1.1"
-  }
+  },
+  "packageManager": "bun@1.4.5"
 }

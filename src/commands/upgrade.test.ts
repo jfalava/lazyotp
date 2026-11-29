@@ -158,7 +158,6 @@ describe("computeSha256", () => {
   });
 });
 
-
 describe("parseChecksums", () => {
   it("parses standard and bsd style checksum entries", () => {
     const text = [
@@ -321,4 +320,3 @@ describe("verifyChecksum", () => {
     );
   });
 });
-

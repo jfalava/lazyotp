@@ -1,23 +1,47 @@
-{
-  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
-  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise"],
-  "jsPlugins": [
-    {
-      "name": "anti-slop",
-      "specifier": "./tools/oxlint/anti-slop/index.ts"
-    }
+import { recommended } from "@effect/tsgo/oxlint-presets";
+import { defineConfig } from "oxlint";
+
+// Type-aware linting over the built-in plugins, the @effect/tsgo recommended
+// preset and the vendored anti-slop rules. `bun run lint` also passes
+// `--type-aware --type-check`.
+export default defineConfig({
+  plugins: [
+    ...(recommended.plugins ?? []),
+    "eslint",
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import",
+    "promise",
   ],
-  "options": {
-    "typeAware": true,
-    "typeCheck": true
+  jsPlugins: [
+    {
+      name: "anti-slop",
+      specifier: "./tools/oxlint/anti-slop/index.ts",
+    },
+  ],
+  options: {
+    typeAware: true,
+    typeCheck: true,
   },
-  "env": {
-    "node": true,
-    "browser": false,
-    "es2022": true
+  env: {
+    node: true,
+    browser: false,
+    es2022: true,
   },
-  "ignorePatterns": ["scripts/**", "tools/oxlint/anti-slop/**"],
-  "rules": {
+  // The anti-slop rules are vendored; lint them where they come from.
+  ignorePatterns: ["tools/oxlint/anti-slop/**"],
+  // Test helpers build fixtures step by step, as in machine-memory's base.
+  overrides: [
+    {
+      files: ["*.test.ts"],
+      rules: {
+        "max-statements": "off",
+      },
+    },
+  ],
+  rules: {
+    ...recommended.rules,
     "typescript/no-explicit-any": "error",
     "typescript/no-unsafe-assignment": "error",
     "typescript/no-unsafe-call": "error",
@@ -26,14 +50,14 @@
     "no-unused-vars": [
       "error",
       {
-        "vars": "all",
-        "args": "after-used",
-        "caughtErrors": "all",
-        "ignoreRestSiblings": false,
-        "varsIgnorePattern": "^_",
-        "argsIgnorePattern": "^_",
-        "caughtErrorsIgnorePattern": "^_"
-      }
+        vars: "all",
+        args: "after-used",
+        caughtErrors: "all",
+        ignoreRestSiblings: false,
+        varsIgnorePattern: "^_",
+        argsIgnorePattern: "^_",
+        caughtErrorsIgnorePattern: "^_",
+      },
     ],
     "no-undef": "error",
     "no-unreachable": "error",
@@ -47,8 +71,8 @@
     "no-console": [
       "error",
       {
-        "allow": ["warn", "error"]
-      }
+        allow: ["warn", "error"],
+      },
     ],
     "no-with": "error",
     "no-proto": "error",
@@ -64,31 +88,31 @@
     "no-extra-bind": "error",
     "no-useless-constructor": "error",
     "no-unused-expressions": "error",
-    "eqeqeq": [
+    eqeqeq: [
       "error",
       "always",
       {
-        "null": "ignore"
-      }
+        null: "ignore",
+      },
     ],
-    "curly": ["error", "all"],
+    curly: ["error", "all"],
     "no-implicit-coercion": [
       "error",
       {
-        "boolean": true,
-        "number": true,
-        "string": true,
-        "disallowTemplateShorthand": true
-      }
+        boolean: true,
+        number: true,
+        string: true,
+        disallowTemplateShorthand: true,
+      },
     ],
     "prefer-const": [
       "error",
       {
-        "destructuring": "all"
-      }
+        destructuring: "all",
+      },
     ],
     "prefer-arrow-callback": "error",
-    "complexity": ["error", 10],
+    complexity: ["error", 10],
     "max-depth": ["error", 4],
     "max-params": ["error", 5],
     "max-statements": ["error", 10],
@@ -103,6 +127,6 @@
     "anti-slop/no-unknown-parameters": "error",
     "anti-slop/no-unknown-type-aliases": "error",
     "anti-slop/no-unsafe-dictionary-type": "error",
-    "anti-slop/no-widen-then-assert": "error"
-  }
-}
+    "anti-slop/no-widen-then-assert": "error",
+  },
+});

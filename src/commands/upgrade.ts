@@ -381,10 +381,7 @@ function platformBinaryName(): string {
   return binaryName;
 }
 
-async function fetchChecksumFile(
-  asset: ReleaseAsset,
-  timeoutMs: number,
-): Promise<string> {
+async function fetchChecksumFile(asset: ReleaseAsset, timeoutMs: number): Promise<string> {
   const response = await fetchWithTimeout(
     asset.browser_download_url,
     "Checksum download failed",
@@ -506,9 +503,7 @@ async function installLatestRelease(release: Release, timeoutMs: number): Promis
   const checksums = parseChecksums(checksumText);
   const expectedChecksum = checksums.get(asset.name);
   if (!expectedChecksum) {
-    throw new Error(
-      `No checksum found for ${asset.name} in ${checksumAsset.name}.`,
-    );
+    throw new Error(`No checksum found for ${asset.name} in ${checksumAsset.name}.`);
   }
 
   const tmpPath = `${binaryPath()}.tmp`;
