@@ -15,12 +15,11 @@ function isStringValue(cause: unknown): cause is string {
 }
 
 function readSecretsApi(): SecretsApi {
-  const maybeBun = Reflect.get(globalThis, "Bun") as { secrets?: SecretsApi } | undefined;
-  const secrets = maybeBun?.secrets;
-  if (!secrets) {
+  // Bun is absent when vitest runs this under Node.
+  if (!("Bun" in globalThis)) {
     throw new Error("Bun runtime with Bun.secrets is required.");
   }
-  return secrets;
+  return Bun.secrets;
 }
 
 function assertNotReservedAlias(alias: string): void {
