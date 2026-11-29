@@ -14,13 +14,14 @@
     "build:linux-arm64": "mkdir -p dist && bun build --compile --target=bun-linux-arm64 index.ts --outfile dist/lazyotp-linux-arm64",
     "build:linux-x64": "mkdir -p dist && bun build --compile --target=bun-linux-x64 index.ts --outfile dist/lazyotp-linux-x64",
     "build:windows-x64": "mkdir -p dist && bun build --compile --target=bun-windows-x64 index.ts --outfile dist/lazyotp-windows-x64.exe",
-    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test",
+    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run standard:check",
     "fix": "bun run lint:fix && bun run format",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --type-check",
     "lint:fix": "oxlint --type-aware --type-check --fix",
     "prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint",
+    "standard:check": "ts-standard",
     "start": "bun run index.ts",
     "test": "vitest run",
     "typecheck": "effect-tsgo tsrs --noEmit"
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@cloudflare/oxlint-config": "0.2.0",
     "@effect/tsgo": "0.74.1",
+    "@jfalava/ts-standard": "0.2.2",
     "@oxlint/plugins": "1.95.0",
     "@types/node": "26.6.7",
     "bun-types": "1.4.5",
