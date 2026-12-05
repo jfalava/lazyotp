@@ -28,15 +28,15 @@
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "0.2.0",
-    "@effect/tsgo": "0.74.1",
-    "@jfalava/ts-standard": "0.3.3",
-    "@oxlint/plugins": "1.95.0",
-    "@types/node": "26.6.7",
+    "@effect/tsgo": "0.76.0",
+    "@jfalava/ts-standard": "0.3.11",
+    "@oxlint/plugins": "1.96.0",
+    "@types/node": "26.6.11",
     "bun-types": "1.4.5",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "tsrs": "7.1.0-beta.tsrs5",
-    "vitest": "5.1.1"
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "tsrs": "7.1.0-beta.tsrs9",
+    "vitest": "5.1.2"
   },
   "packageManager": "bun@1.4.5"
 }
