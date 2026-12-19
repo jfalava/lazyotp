@@ -101,8 +101,12 @@ otp help
 ## Verification
 
 Run `bun install --frozen-lockfile` and `bun run check` with Bun and Node.js 24 or 26 on your PATH.
-CI and releases run the same checks. `bun run tla:check` runs just the [TLA-ts](https://www.tla-ts.com/)
-models in `src/models`. Only development tools need Node.js.
+CI and releases run the same checks. Only development tools need Node.js.
+
+`bun run lint` and `bun run typecheck` each fail if [TLA-ts](https://www.tla-ts.com/) finds an
+invariant violation in `src/models`. The full `bun run check` runs the models once through `lint`,
+then uses `typecheck:ts` for the compiler alone. Run `bun run tla:check` to check just the models.
+See [STANDARD.md](../STANDARD.md) for the script exceptions.
 
 The alias model checks two writers and two aliases in one service, including crashes during
 recovery. It uses the CLI's index format and assumes each individual credential write is atomic.
