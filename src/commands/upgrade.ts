@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, renameSync, rmSync } from "node:fs";
 import { open } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import { resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { REPO, VERSION } from "../shared/constants.ts";
 import { printLine } from "../shared/output.ts";
+import { helperSteps, nextInstallStep } from "../shared/upgrade-plan.ts";
+import type { InstallStep } from "../shared/upgrade-plan.ts";
 
 export type ReleaseAsset = {
   name: string;
@@ -410,14 +413,18 @@ async function downloadArchive(
   return archive;
 }
 
+const helperCommands = {
+  wait: `$owner = Get-Process -Id ([int]$env:LAZYOTP_UPGRADE_PID) -ErrorAction SilentlyContinue
+  if ($owner) { $owner.WaitForExit() }`,
+  replace: "[IO.File]::Replace($temp, $env:LAZYOTP_UPGRADE_TARGET, [NullString]::Value)",
+  report: "[Console]::Out.WriteLine($env:LAZYOTP_UPGRADE_SUCCESS)",
+};
+
 export const WINDOWS_UPGRADE_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $temp = $env:LAZYOTP_UPGRADE_TEMP
 try {
-  $owner = Get-Process -Id ([int]$env:LAZYOTP_UPGRADE_PID) -ErrorAction SilentlyContinue
-  if ($owner) { $owner.WaitForExit() }
-  [IO.File]::Replace($temp, $env:LAZYOTP_UPGRADE_TARGET, [NullString]::Value)
-  [Console]::Out.WriteLine($env:LAZYOTP_UPGRADE_SUCCESS)
+  ${helperSteps.map((step) => helperCommands[step]).join("\n  ")}
 } catch {
   [Console]::Error.WriteLine('otp upgrade failed: ' + $_.Exception.Message)
   [IO.File]::Delete($temp)
@@ -452,35 +459,59 @@ function replaceBinaryOnWindows(tmpPath: string, targetPath: string, success: st
   helper.unref();
 }
 
-function replaceBinary(tmpPath: string, targetPath: string, success: string): string {
-  if (process.platform === "win32") {
-    replaceBinaryOnWindows(tmpPath, targetPath, success);
-    return "Upgrade scheduled after otp exits. Run 'otp version' to verify.";
-  }
-  chmodSync(tmpPath, 0o755);
-  renameSync(tmpPath, targetPath);
-  return success;
-}
+const system = {
+  windows: process.platform === "win32",
+  open,
+  chmodSync,
+  renameSync,
+  rmSync,
+  spawn: replaceBinaryOnWindows,
+};
+
+export type InstallIO = Omit<typeof system, "open"> & {
+  open(path: string, flags: string, mode: number): Promise<Pick<FileHandle, "writeFile" | "close">>;
+};
 
 export async function installBinary(
   binary: Uint8Array,
   targetPath: string,
   success: string,
+  io: InstallIO = system,
 ): Promise<string> {
   // Give each updater a private file on the same filesystem as the target.
   const tmpPath = `${targetPath}.${randomUUID()}.tmp`;
-  const file = await open(tmpPath, "wx", 0o600);
-  try {
+  const file = await io.open(tmpPath, "wx", 0o600);
+  const result = await runInstall(io.windows, {
+    write: () => file.writeFile(binary),
+    close: () => file.close(),
+    chmod: () => io.chmodSync(tmpPath, 0o755),
+    rename: () => io.renameSync(tmpPath, targetPath),
+    spawn: () => io.spawn(tmpPath, targetPath, success),
+    cleanup: () => io.rmSync(tmpPath, { force: true }),
+  });
+  return result === "scheduled"
+    ? "Upgrade scheduled after otp exits. Run 'otp version' to verify."
+    : success;
+}
+
+async function runInstall(
+  windows: boolean,
+  operations: Record<Exclude<InstallStep, "open">, () => void | Promise<void>>,
+) {
+  let step = nextInstallStep("open", false, windows);
+  let failure: { error: unknown } | undefined;
+  while (step !== "installed" && step !== "scheduled" && step !== "error") {
     try {
-      await file.writeFile(binary);
-    } finally {
-      await file.close();
+      await operations[step]();
+    } catch (error) {
+      failure = { error };
     }
-    return replaceBinary(tmpPath, targetPath, success);
-  } catch (error) {
-    rmSync(tmpPath, { force: true });
-    throw error;
+    step = nextInstallStep(step, failure !== undefined, windows);
   }
+  if (step === "error") {
+    throw failure!.error;
+  }
+  return step;
 }
 
 async function downloadLatestRelease(release: Release, timeoutMs: number): Promise<Uint8Array> {

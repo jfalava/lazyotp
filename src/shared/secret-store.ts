@@ -41,13 +41,9 @@ async function readAliasIndex(secrets: SecretsApi, service: string): Promise<str
   return repaired;
 }
 
-async function finishChange(
-  secrets: SecretsApi,
-  service: string,
-  aliases: string[],
-): Promise<void> {
+async function finishChange(secrets: SecretsApi, service: string, value: string): Promise<void> {
   try {
-    await secrets.set({ service, name: ALIAS_INDEX_NAME, value: JSON.stringify(aliases) });
+    await secrets.set({ service, name: ALIAS_INDEX_NAME, value });
   } catch (error) {
     // The credential change succeeded. The marker lets the next command finish it.
     const message = error instanceof Error ? error.message : String(error);
@@ -55,25 +51,29 @@ async function finishChange(
   }
 }
 
-async function changeStoredSecret<T>(
+async function changeStoredSecret(
   service: string,
   alias: string,
-  present: boolean,
-  change: (secrets: SecretsApi) => Promise<T>,
-): Promise<T> {
+  secret: string | undefined,
+): Promise<boolean> {
   assertNotReservedAlias(alias);
   const secrets = readSecretsApi();
   const { withServiceLock } = await import("./service-lock.ts");
   return withServiceLock(service, async () => {
     const aliases = await readAliasIndex(secrets, service);
-    const index = prepareChange(aliases, alias, present);
-    if (!index) {
-      return change(secrets);
+    let deleted = false;
+    for (const write of prepareChange(aliases, alias, secret !== undefined)) {
+      if (write.kind === "mark") {
+        await secrets.set({ service, name: ALIAS_INDEX_NAME, value: write.value });
+      } else if (write.kind === "commit") {
+        await finishChange(secrets, service, write.value);
+      } else if (secret === undefined) {
+        deleted = await secrets.delete({ service, name: alias });
+      } else {
+        await secrets.set({ service, name: alias, value: secret });
+      }
     }
-    await secrets.set({ service, name: ALIAS_INDEX_NAME, value: index.marked });
-    const result = await change(secrets);
-    await finishChange(secrets, service, index.updated);
-    return result;
+    return deleted;
   });
 }
 
@@ -82,9 +82,7 @@ export async function setStoredSecret(
   alias: string,
   secret: string,
 ): Promise<void> {
-  await changeStoredSecret(service, alias, true, (secrets) =>
-    secrets.set({ service, name: alias, value: secret }),
-  );
+  await changeStoredSecret(service, alias, secret);
 }
 
 export async function getStoredSecret(service: string, alias: string): Promise<string | null> {
@@ -97,9 +95,7 @@ export async function getStoredSecret(service: string, alias: string): Promise<s
 }
 
 export async function deleteStoredSecret(service: string, alias: string): Promise<boolean> {
-  return changeStoredSecret(service, alias, false, (secrets) =>
-    secrets.delete({ service, name: alias }),
-  );
+  return changeStoredSecret(service, alias, undefined);
 }
 
 export async function listStoredAliases(service: string): Promise<string[]> {

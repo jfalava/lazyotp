@@ -12,6 +12,7 @@ let phase = { a: "idle", b: "idle" };
 let name: Record<Writer, Alias> = { a: "github", b: "mail" };
 let present = { a: false, b: false };
 let snapshot = { a: "[]", b: "[]" };
+let cursor = { a: 0, b: 0 };
 
 function recoveredAliases() {
   const { aliases, pending } = parseIndex(index);
@@ -45,30 +46,26 @@ export function prepare(writer: Writer, alias: Alias, add: boolean) {
   if (phase[writer] !== "ready") {
     return;
   }
-  const change = prepareChange(parseIndex(snapshot[writer]).aliases, alias, add);
-  if (change) {
-    index = change.marked;
-    snapshot[writer] = JSON.stringify(change.updated);
-  }
   name[writer] = alias;
   present[writer] = add;
-  phase[writer] = "prepared";
+  phase[writer] = "writing";
 }
 
-export function changeSecret(writer: Writer) {
-  if (phase[writer] !== "prepared") {
+export function writeNext(writer: Writer) {
+  if (phase[writer] !== "writing") {
     return;
   }
-  stored[name[writer]] = present[writer];
-  phase[writer] = "changed";
-}
-
-export function writeIndex(writer: Writer) {
-  if (phase[writer] !== "changed") {
-    return;
+  const plan = prepareChange(parseIndex(snapshot[writer]).aliases, name[writer], present[writer]);
+  const write = plan[cursor[writer]]!;
+  if (write.kind === "credential") {
+    stored[name[writer]] = present[writer];
+  } else {
+    index = write.value;
   }
-  index = snapshot[writer];
-  phase[writer] = "finished";
+  cursor[writer] += 1;
+  if (cursor[writer] === plan.length) {
+    phase[writer] = "finished";
+  }
 }
 
 // Normal exit after listing or finishing a write, or interruption at any step.
@@ -78,6 +75,7 @@ export function exit(writer: Writer) {
   }
   phase[writer] = "idle";
   snapshot[writer] = "[]";
+  cursor[writer] = 0;
   name[writer] = "github";
   present[writer] = false;
   locked = false;
@@ -91,6 +89,10 @@ export function alwaysRecoverable() {
     listed.length === Number(stored.github) + Number(stored.mail)
   );
 }
+
+export const changeTakesEffect = () =>
+  (phase.a !== "finished" || stored[name.a] === present.a) &&
+  (phase.b !== "finished" || stored[name.b] === present.b);
 
 export const noPendingAfterRepairOrCommit = () =>
   !(

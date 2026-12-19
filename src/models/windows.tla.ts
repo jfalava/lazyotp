@@ -1,36 +1,62 @@
-// The helper cannot replace the executable until the CLI has exited.
-let parent = "running";
-let helper = "idle";
-let installed = "old";
+import { helperSteps, nextInstallStep } from "../shared/upgrade-plan.ts";
+
+let phase: "open" | ReturnType<typeof nextInstallStep> = "open";
+let failed = false;
+let staged = "empty";
+let spawned = false;
+let cursor = 0;
+let ownerExited = false;
+let replaced = false;
 let reported = "none";
 
-export function spawnHelper(ok: boolean) {
-  if (parent !== "running") {
-    return;
+function applySuccess() {
+  if (phase === "write") {
+    staged = "written";
   }
-  parent = "returning";
-  helper = ok ? "waiting" : "failed";
-  reported = ok ? "scheduled" : "error";
+  if (phase === "close" && staged === "written") {
+    staged = "ready";
+  }
+  spawned = phase === "spawn";
 }
 
-export function ownerExits() {
-  if (parent !== "returning") {
-    return;
-  }
-  parent = "exited";
-}
-
-export function replaceFile(ok: boolean) {
-  if (parent !== "exited" || helper !== "waiting") {
+export function stage(ok: boolean) {
+  if (phase === "error" || phase === "scheduled" || phase === "installed") {
     return;
   }
   if (ok) {
-    installed = "new";
+    applySuccess();
   }
-  helper = ok ? "replaced" : "failed";
-  reported = ok ? "success" : "error";
+  failed = failed || !ok;
+  phase = nextInstallStep(phase, failed, true);
+  if (phase === "scheduled" || phase === "error") {
+    reported = phase;
+  }
 }
 
-export const noPrematureSuccess = () => reported !== "success" || installed === "new";
-export const failuresAreReported = () => helper !== "failed" || reported === "error";
-export const successfulMoveReported = () => helper !== "replaced" || reported === "success";
+export function runHelper(ok: boolean) {
+  if (phase !== "scheduled" || failed || cursor === helperSteps.length) {
+    return;
+  }
+  const step = helperSteps[cursor];
+  if (!ok) {
+    failed = true;
+    reported = "error";
+  } else if (step === "wait") {
+    ownerExited = true;
+  } else if (step === "replace") {
+    replaced = true;
+  } else {
+    reported = "success";
+  }
+  cursor += 1;
+}
+
+export const onlyHelperInstalls = () => phase !== "installed" && phase !== "rename";
+export const stageBeforeSpawn = () => phase !== "spawn" || (staged === "ready" && !failed);
+export const scheduledNeedsHelper = () => phase !== "scheduled" || spawned;
+export const waitBeforeReplace = () => !replaced || ownerExited;
+export const noPrematureSuccess = () => reported !== "success" || replaced;
+export const failuresAreReported = () =>
+  !failed || phase === "close" || phase === "cleanup" || reported === "error";
+export const successfulMoveReported = () =>
+  failed || cursor !== helperSteps.length || reported === "success";

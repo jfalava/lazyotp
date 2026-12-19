@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { helperSteps, nextInstallStep } from "../shared/upgrade-plan.ts";
+import type { InstallStep } from "../shared/upgrade-plan.ts";
 import {
   WINDOWS_UPGRADE_SCRIPT,
   assetNameForPlatform,
@@ -90,6 +92,72 @@ function upgradeDirectory(): string {
   return dir;
 }
 
+function plannedTrace(windows: boolean, fault = "") {
+  const trace: InstallStep[] = [];
+  let step: InstallStep | ReturnType<typeof nextInstallStep> = "open";
+  let failed = false;
+  while (step !== "installed" && step !== "scheduled" && step !== "error") {
+    if (trace.includes(step)) {
+      throw new Error(`Repeated installation step: ${step}`);
+    }
+    trace.push(step);
+    failed ||= step === fault || (fault === "cleanup" && step === "write");
+    step = nextInstallStep(step, failed, windows);
+  }
+  return trace;
+}
+
+function probeInstall(windows: boolean, fault = "", crash = "") {
+  const dir = upgradeDirectory();
+  const target = join(dir, "otp");
+  writeFileSync(target, "old", { mode: 0o755 });
+  const originalMode = statSync(target).mode;
+  const result = spawnSync(
+    "bun",
+    [
+      "--no-env-file",
+      "src/models/install-probe.ts",
+      target,
+      windows ? "windows" : "posix",
+      fault,
+      crash,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(result.stderr).toBe("");
+  expect(result.status).toBe(crash ? 86 : fault ? 1 : 0);
+  expect(statSync(target).mode).toBe(originalMode);
+  return {
+    trace: result.stdout.trim().split(/\r?\n/),
+    binary: readFileSync(target, "utf8"),
+    files: readdirSync(dir),
+  };
+}
+
+describe.each([false, true])("installation trace (Windows: %s)", (windows) => {
+  const steps = [...plannedTrace(windows), "cleanup"];
+  it("completes the platform plan", () => {
+    const { trace, binary, files } = probeInstall(windows);
+    expect(trace.pop()).toMatch(windows ? /^Upgrade scheduled/ : /^installed$/);
+    expect(trace).toEqual(plannedTrace(windows));
+    expect(binary).toBe(windows ? "old" : "new");
+    expect(files).toHaveLength(windows ? 2 : 1);
+  });
+  it.each(steps)("preserves the executable on failed %s", (step) => {
+    const { trace, binary, files } = probeInstall(windows, step);
+    expect(trace).toEqual(plannedTrace(windows, step));
+    expect(binary).toBe("old");
+    expect(files).toHaveLength(step === "cleanup" ? 2 : 1);
+  });
+  it.each(steps)("leaves a runnable target on exit after %s", (step) => {
+    const fault = step === "cleanup" ? "write" : "";
+    const { trace, binary } = probeInstall(windows, fault, step);
+    expect(trace.at(-1)).toBe(step);
+    expect(trace).toEqual(plannedTrace(windows, fault).slice(0, trace.length));
+    expect(binary).toBe(step === "rename" ? "new" : "old");
+  });
+});
+
 describe.skipIf(process.platform === "win32")("POSIX replacement", () => {
   it("replaces the executable without touching existing backup or temp files", async () => {
     const dir = upgradeDirectory();
@@ -115,10 +183,23 @@ describe.skipIf(process.platform === "win32")("POSIX replacement", () => {
 });
 
 const powershell = process.platform === "win32" ? "powershell.exe" : "pwsh";
-describe.runIf(spawnSync(powershell, ["-NoProfile", "-Command", "exit 0"]).status === 0)(
+const havePowerShell = spawnSync(powershell, ["-NoProfile", "-Command", "exit 0"]).status === 0;
+// Exercise the live-owner path without racing a process exit or waiting on a timer.
+const liveOwner = `function Get-Process {
+  [pscustomobject]@{} | Add-Member -PassThru -MemberType ScriptMethod -Name WaitForExit -Value {
+    [Console]::WriteLine('waited')
+  }
+}`;
+
+describe.runIf(havePowerShell || process.env["GITHUB_ACTIONS"] === "true")(
   "Windows upgrade helper",
   () => {
-    it.each([true, false])("reports the result after replacement (target exists: %s)", (exists) => {
+    it.each([
+      { scenario: "success", exists: true, status: 0 },
+      { scenario: "missing target", exists: false, status: 1 },
+      { scenario: "exit after replace", exists: true, status: 86 },
+      { scenario: "exit after cleanup", exists: false, status: 86 },
+    ])("$scenario", ({ exists, status }) => {
       const dir = upgradeDirectory();
       const target = join(dir, "otp.exe");
       const temp = `${target}.tmp`;
@@ -126,9 +207,18 @@ describe.runIf(spawnSync(powershell, ["-NoProfile", "-Command", "exit 0"]).statu
       if (exists) {
         writeFileSync(target, "old");
       }
+      // Trace records a whole source line per statement. Give the exit its own line.
+      const script =
+        status === 86
+          ? WINDOWS_UPGRADE_SCRIPT.replaceAll(
+              /\[IO\.File\]::(?:Replace|Delete)\(.+\)/g,
+              "$&\n  exit 86",
+            )
+          : WINDOWS_UPGRADE_SCRIPT;
+      const owner = exists ? liveOwner : "";
       const result = spawnSync(
         powershell,
-        ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_UPGRADE_SCRIPT],
+        ["-NoProfile", "-NonInteractive", "-Command", `${owner}\nSet-PSDebug -Trace 1; ${script}`],
         {
           encoding: "utf8",
           env: {
@@ -140,8 +230,21 @@ describe.runIf(spawnSync(powershell, ["-NoProfile", "-Command", "exit 0"]).statu
           },
         },
       );
-      expect(result.status).toBe(exists ? 0 : 1);
-      expect(result.stdout.trim()).toBe(exists ? "installed" : "");
+      expect(result.status).toBe(status);
+      const trace = result.stdout.split(/\r?\n/).flatMap((line) => {
+        if (exists ? line === "waited" : line.includes("Get-Process -Id")) {
+          return ["wait"];
+        }
+        if (line.includes("::Replace(")) {
+          return ["replace"];
+        }
+        if (line.includes("::Out.WriteLine(")) {
+          return ["report"];
+        }
+        return [];
+      });
+      expect(trace).toEqual(status === 0 ? helperSteps : helperSteps.slice(0, 2));
+      expect(result.stdout.split(/\r?\n/).includes("installed")).toBe(status === 0);
       expect(existsSync(temp)).toBe(false);
       expect(result.stderr).toMatch(exists ? /^$/ : /otp upgrade failed/);
       expect(existsSync(target) && readFileSync(target, "utf8")).toBe(exists ? "new" : false);

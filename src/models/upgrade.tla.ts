@@ -1,48 +1,54 @@
-// One POSIX update. Killing the process can leave its private temp file,
-// but must never leave a missing or partially written executable.
+import { nextInstallStep } from "../shared/upgrade-plan.ts";
+
+// Every prefix is a possible crash. Only rename can change the live executable.
 let target = "old";
-let temp = "empty";
-let phase = "writing";
+let temp = "absent";
+let phase: "open" | ReturnType<typeof nextInstallStep> = "open";
+let failed = false;
 
-export function finishWriteAndChmod(ok: boolean) {
-  if (phase !== "writing") {
-    return;
+function applySuccess(step: "open" | "write" | "close" | "chmod" | "rename" | "cleanup") {
+  switch (step) {
+    case "open":
+      temp = "empty";
+      break;
+    case "write":
+      temp = "written";
+      break;
+    case "close":
+      if (temp === "written") {
+        temp = "closed";
+      }
+      break;
+    case "chmod":
+      if (temp === "closed") {
+        temp = "executable";
+      }
+      break;
+    case "rename":
+      target = temp;
+      temp = "absent";
+      break;
+    case "cleanup":
+      temp = "absent";
+      break;
   }
-  temp = ok ? "executable" : "partial";
-  phase = ok ? "ready" : "cleanup";
 }
 
-export function renameOverTarget(ok: boolean) {
-  if (phase !== "ready") {
+export function install(ok: boolean) {
+  if (phase === "installed" || phase === "error" || phase === "scheduled" || phase === "spawn") {
     return;
   }
   if (ok) {
-    target = temp;
-    temp = "absent";
-    phase = "installed";
-  } else {
-    phase = "cleanup";
+    applySuccess(phase);
+  } else if (phase === "write") {
+    temp = "partial";
   }
-}
-
-export function cleanup(ok: boolean) {
-  if (phase !== "cleanup") {
-    return;
-  }
-  if (ok) {
-    temp = "absent";
-  }
-  phase = "error";
-}
-
-export function killProcess() {
-  if (phase === "error" || phase === "killed") {
-    return;
-  }
-  phase = "killed";
+  failed = failed || !ok;
+  phase = nextInstallStep(phase, failed, false);
 }
 
 export const alwaysRunnable = () => target === "old" || target === "executable";
-export const errorKeepsOriginal = () => phase !== "error" || target === "old";
+export const errorKeepsOriginal = () => !failed || target === "old";
+export const noHelper = () => phase !== "spawn" && phase !== "scheduled";
 export const successInstallsNew = () =>
   phase !== "installed" || (target === "executable" && temp === "absent");

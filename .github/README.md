@@ -108,9 +108,12 @@ invariant violation in `src/models`. The full `bun run check` runs the models on
 then uses `typecheck:ts` for the compiler alone. Run `bun run tla:check` to check just the models.
 See [STANDARD.md](../STANDARD.md) for the script exceptions.
 
-The alias model checks two writers and two aliases in one service, including crashes during
-recovery. It uses the CLI's index format and assumes each individual credential write is atomic.
-The upgrade models check interruptions and filesystem failures during one POSIX update and
-the order of Windows helper notifications.
-Keep the models in sync with changes to the lock or replacement protocol. The tests also run the
-PowerShell helper when `pwsh` or Windows PowerShell is available.
+The CLI and the models share the write order in `src/shared/alias-index.ts` and the upgrade
+steps in `src/shared/upgrade-plan.ts`. Keep the safety rules in `src/models` independent of
+those plans. The alias model covers two writers and two aliases in one service. It assumes
+each credential write is atomic. Each upgrade model covers one installation.
+
+`bun run test` compares the operations the CLI performs with those plans. It interrupts child
+processes between writes, restarts alias recovery against temporary credentials, and checks the
+installed file after failures. GitHub Actions also runs the Windows helper with PowerShell.
+Local runs skip the helper tests if neither `pwsh` nor Windows PowerShell is available.
