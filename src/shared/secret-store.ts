@@ -1,18 +1,14 @@
+import { parseIndex, prepareChange, updatedAliases } from "./alias-index.ts";
+
 type SecretsApi = {
   set(input: { service: string; name: string; value: string }): Promise<void>;
   get(input: { service: string; name: string }): Promise<string | null>;
   delete(input: { service: string; name: string }): Promise<boolean>;
 };
 
-// Bun.secrets has no native "list" capability, since it is a thin wrapper
-// around OS-native credential stores (Keychain/libsecret/Credential
-// Manager). To support `lazyotp list`, we maintain our own index of aliases
-// per service, stored as a JSON array under this reserved alias name.
+// Bun.secrets cannot enumerate credentials. Keep the usual string array and
+// mark the one alias being changed until we know whether its credential exists.
 const ALIAS_INDEX_NAME = "__lazyotp_alias_index__";
-
-function isStringValue(cause: unknown): cause is string {
-  return Object.prototype.toString.call(cause) === "[object String]";
-}
 
 function readSecretsApi(): SecretsApi {
   // Bun is absent when vitest runs this under Node.
@@ -22,63 +18,63 @@ function readSecretsApi(): SecretsApi {
   return Bun.secrets;
 }
 
-function assertNotReservedAlias(alias: string): void {
-  if (alias === ALIAS_INDEX_NAME) {
+export function assertNotReservedAlias(alias: string): void {
+  const name = process.platform === "win32" ? alias.toLowerCase() : alias;
+  if (name === ALIAS_INDEX_NAME) {
     throw new Error(`Alias "${alias}" is reserved and cannot be used.`);
   }
 }
 
 async function readAliasIndex(secrets: SecretsApi, service: string): Promise<string[]> {
-  const raw = await secrets.get({ service, name: ALIAS_INDEX_NAME });
-  if (!raw) {
-    return [];
+  const index = { service, name: ALIAS_INDEX_NAME };
+  const raw = await secrets.get(index);
+  const { aliases, pending } = parseIndex(raw ?? "[]");
+  if (pending === undefined) {
+    return aliases;
   }
-
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter(isStringValue) : [];
-  } catch {
-    return [];
-  }
+  // A crash may have happened on either side of the credential write. Never
+  // replay the operation: reconcile membership against the credential itself.
+  assertNotReservedAlias(pending);
+  const present = (await secrets.get({ service, name: pending })) !== null;
+  const repaired = updatedAliases(aliases, pending, present);
+  await secrets.set({ ...index, value: JSON.stringify(repaired) });
+  return repaired;
 }
 
-async function writeAliasIndex(
+async function finishChange(
   secrets: SecretsApi,
   service: string,
   aliases: string[],
 ): Promise<void> {
-  await secrets.set({
-    service,
-    name: ALIAS_INDEX_NAME,
-    value: JSON.stringify(aliases),
-  });
-}
-
-// NOTE: Bun.secrets offers no locking/compare-and-swap primitive, so this
-// read-modify-write is not atomic. Concurrent lazyotp invocations touching
-// the same service can race here and one update may silently overwrite the
-// other's alias-index change (though the underlying secret itself is always
-// written directly and is not affected). This is a known limitation.
-async function addAliasToIndex(secrets: SecretsApi, service: string, alias: string): Promise<void> {
-  const aliases = await readAliasIndex(secrets, service);
-  if (!aliases.includes(alias)) {
-    aliases.push(alias);
-    await writeAliasIndex(secrets, service, aliases);
+  try {
+    await secrets.set({ service, name: ALIAS_INDEX_NAME, value: JSON.stringify(aliases) });
+  } catch (error) {
+    // The credential change succeeded. The marker lets the next command finish it.
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`Warning: credential change completed, alias index repair pending: ${message}`);
   }
 }
 
-// See the non-atomicity note on addAliasToIndex above; the same race applies
-// here.
-async function removeAliasFromIndex(
-  secrets: SecretsApi,
+async function changeStoredSecret<T>(
   service: string,
   alias: string,
-): Promise<void> {
-  const aliases = await readAliasIndex(secrets, service);
-  const filtered = aliases.filter((existing) => existing !== alias);
-  if (filtered.length !== aliases.length) {
-    await writeAliasIndex(secrets, service, filtered);
-  }
+  present: boolean,
+  change: (secrets: SecretsApi) => Promise<T>,
+): Promise<T> {
+  assertNotReservedAlias(alias);
+  const secrets = readSecretsApi();
+  const { withServiceLock } = await import("./service-lock.ts");
+  return withServiceLock(service, async () => {
+    const aliases = await readAliasIndex(secrets, service);
+    const index = prepareChange(aliases, alias, present);
+    if (!index) {
+      return change(secrets);
+    }
+    await secrets.set({ service, name: ALIAS_INDEX_NAME, value: index.marked });
+    const result = await change(secrets);
+    await finishChange(secrets, service, index.updated);
+    return result;
+  });
 }
 
 export async function setStoredSecret(
@@ -86,26 +82,13 @@ export async function setStoredSecret(
   alias: string,
   secret: string,
 ): Promise<void> {
-  assertNotReservedAlias(alias);
-  const secrets = readSecretsApi();
-  await secrets.set({
-    service,
-    name: alias,
-    value: secret,
-  });
-
-  // The secret itself is already persisted at this point. Failing to update
-  // the alias index (e.g. a transient credential-store error) should not be
-  // reported as a failed `set`; it would only affect `lazyotp list` output.
-  try {
-    await addAliasToIndex(secrets, service, alias);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`Warning: stored secret but failed to update alias index: ${message}`);
-  }
+  await changeStoredSecret(service, alias, true, (secrets) =>
+    secrets.set({ service, name: alias, value: secret }),
+  );
 }
 
 export async function getStoredSecret(service: string, alias: string): Promise<string | null> {
+  assertNotReservedAlias(alias);
   const secrets = readSecretsApi();
   return secrets.get({
     service,
@@ -114,17 +97,14 @@ export async function getStoredSecret(service: string, alias: string): Promise<s
 }
 
 export async function deleteStoredSecret(service: string, alias: string): Promise<boolean> {
-  const secrets = readSecretsApi();
-  const deleted = await secrets.delete({
-    service,
-    name: alias,
-  });
-  await removeAliasFromIndex(secrets, service, alias);
-  return deleted;
+  return changeStoredSecret(service, alias, false, (secrets) =>
+    secrets.delete({ service, name: alias }),
+  );
 }
 
 export async function listStoredAliases(service: string): Promise<string[]> {
   const secrets = readSecretsApi();
-  const aliases = await readAliasIndex(secrets, service);
-  return [...aliases].sort((a, b) => a.localeCompare(b));
+  const { withServiceLock } = await import("./service-lock.ts");
+  const aliases = await withServiceLock(service, () => readAliasIndex(secrets, service));
+  return aliases.sort((a, b) => a.localeCompare(b));
 }

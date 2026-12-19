@@ -7,39 +7,32 @@ import {
 
 export function usage(): string {
   return `
-lazyotp - Generate OTP codes using Bun Secrets
+otp - Generate one-time passwords
 
 Usage:
-  lazyotp set [alias] <secret|otpauth://...> [--service <service>] [--alias <alias>]
-  lazyotp code [alias] [--service <service>] [--digits <n>] [--period <n>]
-  lazyotp code --secret <secret|otpauth://...> [--digits <n>] [--period <n>]
-  lazyotp delete [alias] [--service <service>] [--alias <alias>]
-  lazyotp list [--service <service>]
-  lazyotp upgrade
-  lazyotp help
+  otp [alias]              Print the current code (default alias: "${DEFAULT_ALIAS}")
+  otp add [alias]          Store or replace a secret in the OS credential manager
+  otp rm [alias]           Delete a stored secret
+  otp ls                   List aliases without secrets
+  otp --secret             Generate a code without storing the secret
+  otp upgrade              Install the latest release
+  otp version              Print the version
+  otp help                 Show this help
 
-Commands:
-  set       Store OTP secret in OS credential manager (Keychain/libsecret/Credential Manager)
-  code      Generate current TOTP code (from stored secret, or one-off secret argument)
-  delete    Delete stored secret
-  list      List stored entry aliases (names only, no secrets) for a service
-  upgrade   Download and replace current binary with latest GitHub release for this platform
-  help      Show this help message
+For add and --secret, enter a Base32 secret or otpauth URL at the hidden prompt
+or pipe one line to stdin. Omitting the alias in add or rm targets "${DEFAULT_ALIAS}".
 
 Options:
-  -s, --service <service>  Credential service name (default: "${DEFAULT_SERVICE}")
-  -a, --alias <alias>      Entry alias (default: "${DEFAULT_ALIAS}")
-  -n, --name <name>        Backward-compatible alias option (same as --alias)
-      --secret <secret>    One-off secret for code generation without storing
-  -d, --digits <n>         OTP digits (default: ${DEFAULT_DIGITS})
-  -p, --period <n>         OTP period in seconds (default: ${DEFAULT_PERIOD})
-  -h, --help               Show help
+  -s, --service <name>     Credential service (default: "${DEFAULT_SERVICE}")
+  -a, --alias <name>       Select an alias, even a command name like "ls"
+  -d, --digits <n>         Code length, 1 to 10 (default: ${DEFAULT_DIGITS})
+  -p, --period <seconds>   Code lifetime (default: ${DEFAULT_PERIOD})
+  -v, --version            Print the version
+  -h, --help               Show this help
 
 Examples:
-  lazyotp set github AAAABBBBCCCCDDD
-  lazyotp code github | pbcopy
-  lazyotp code --secret AAAABBBBCCCCDDD
-  lazyotp delete github
-  lazyotp list
+  otp add github
+  otp github | pbcopy
+  otp rm github
 `.trim();
 }

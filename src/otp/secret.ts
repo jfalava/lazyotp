@@ -17,12 +17,3 @@ export function extractSecret(input: string): string {
 
   return secret;
 }
-
-export function looksLikeSecretInput(input: string): boolean {
-  if (input.startsWith("otpauth://")) {
-    return true;
-  }
-
-  const normalized = input.toUpperCase().replaceAll(/[\s-]/g, "");
-  return normalized.length >= 16 && /^[A-Z2-7]+=*$/.test(normalized);
-}

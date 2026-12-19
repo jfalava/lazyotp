@@ -1,19 +1,19 @@
 {
   "name": "lazyotp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "bin": {
-    "lazyotp": "./index.ts"
+    "otp": "./index.ts"
   },
   "type": "module",
   "module": "index.ts",
   "scripts": {
-    "build": "mkdir -p dist && bun compile --trim index.ts --outfile dist/lazyotp",
-    "build:darwin-arm64": "mkdir -p dist && bun compile --trim --target=bun-darwin-arm64 index.ts --outfile dist/lazyotp-darwin-arm64",
-    "build:linux-arm64": "mkdir -p dist && bun compile --trim --target=bun-linux-arm64 index.ts --outfile dist/lazyotp-linux-arm64",
-    "build:linux-x64": "mkdir -p dist && bun compile --trim --target=bun-linux-x64 index.ts --outfile dist/lazyotp-linux-x64",
-    "build:windows-x64": "mkdir -p dist && bun compile --trim --target=bun-windows-x64 index.ts --outfile dist/lazyotp-windows-x64.exe",
-    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run standard:check",
+    "build": "mkdir -p dist && bun compile --trim index.ts --outfile dist/otp",
+    "build:darwin-arm64": "mkdir -p dist && bun compile --trim --target=bun-darwin-arm64 index.ts --outfile dist/otp-darwin-arm64",
+    "build:linux-arm64": "mkdir -p dist && bun compile --trim --target=bun-linux-arm64 index.ts --outfile dist/otp-linux-arm64",
+    "build:linux-x64": "mkdir -p dist && bun compile --trim --target=bun-linux-x64 index.ts --outfile dist/otp-linux-x64",
+    "build:windows-x64": "mkdir -p dist && bun compile --trim --target=bun-windows-x64 index.ts --outfile dist/otp-windows-x64.exe",
+    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run tla:check && bun run standard:check",
     "fix": "bun run lint:fix && bun run format",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -23,6 +23,7 @@
     "standard:check": "ts-standard",
     "start": "bun run index.ts",
     "test": "vitest run",
+    "tla:check": "tla -noTE \"src/models/*.tla.ts\"",
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "devDependencies": {
@@ -34,6 +35,7 @@
     "bun-types": "1.5.0",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
+    "tla": "0.0.22",
     "tsrs": "7.1.0-beta.tsrs9",
     "vitest": "5.1.2"
   },

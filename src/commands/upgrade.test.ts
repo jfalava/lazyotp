@@ -1,10 +1,25 @@
-import { deflateRawSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
+import { describe, expect, it, onTestFinished } from "vitest";
+import {
+  WINDOWS_UPGRADE_SCRIPT,
   assetNameForPlatform,
   binaryNameForPlatform,
   computeSha256,
   extractZipBinary,
+  installBinary,
   parseChecksums,
   selectChecksumAsset,
   verifyChecksum,
@@ -60,6 +75,80 @@ function singleFileZip(name: string, contents: string, method: number): Buffer {
   return Buffer.concat([local, central, endRecord(central.length, local.length)]);
 }
 
+it("refuses to replace the Bun interpreter when run from source", () => {
+  const result = spawnSync("bun", ["--no-env-file", "index.ts", "upgrade"], {
+    encoding: "utf8",
+    env: { ...process.env, LAZYOTP_BIN_PATH: undefined, LAZYOTP_API_URL: "file:///missing" },
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Cannot upgrade otp from source");
+});
+
+function upgradeDirectory(): string {
+  const dir = mkdtempSync(join(tmpdir(), "otp upgrade-"));
+  onTestFinished(() => rmSync(dir, { recursive: true }));
+  return dir;
+}
+
+describe.skipIf(process.platform === "win32")("POSIX replacement", () => {
+  it("replaces the executable without touching existing backup or temp files", async () => {
+    const dir = upgradeDirectory();
+    const target = join(dir, "otp");
+    writeFileSync(target, "old");
+    writeFileSync(`${target}.bak`, "backup");
+    writeFileSync(`${target}.tmp`, "pending");
+    expect(await installBinary(Buffer.from("new"), target, "installed")).toBe("installed");
+    expect(readFileSync(target, "utf8")).toBe("new");
+    expect(statSync(target).mode & 0o777).toBe(0o755);
+    expect(readFileSync(`${target}.bak`, "utf8")).toBe("backup");
+    expect(readFileSync(`${target}.tmp`, "utf8")).toBe("pending");
+  });
+
+  it("keeps the target and removes staging on rename failure", async () => {
+    const dir = upgradeDirectory();
+    const target = join(dir, "otp");
+    mkdirSync(target);
+    await expect(installBinary(Buffer.from("new"), target, "installed")).rejects.toThrow(/rename/);
+    expect(statSync(target).isDirectory()).toBe(true);
+    expect(readdirSync(dir)).toEqual(["otp"]);
+  });
+});
+
+const powershell = process.platform === "win32" ? "powershell.exe" : "pwsh";
+describe.runIf(spawnSync(powershell, ["-NoProfile", "-Command", "exit 0"]).status === 0)(
+  "Windows upgrade helper",
+  () => {
+    it.each([true, false])("reports the result after replacement (target exists: %s)", (exists) => {
+      const dir = upgradeDirectory();
+      const target = join(dir, "otp.exe");
+      const temp = `${target}.tmp`;
+      writeFileSync(temp, "new");
+      if (exists) {
+        writeFileSync(target, "old");
+      }
+      const result = spawnSync(
+        powershell,
+        ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_UPGRADE_SCRIPT],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            LAZYOTP_UPGRADE_PID: "2147483647",
+            LAZYOTP_UPGRADE_TARGET: target,
+            LAZYOTP_UPGRADE_TEMP: temp,
+            LAZYOTP_UPGRADE_SUCCESS: "installed",
+          },
+        },
+      );
+      expect(result.status).toBe(exists ? 0 : 1);
+      expect(result.stdout.trim()).toBe(exists ? "installed" : "");
+      expect(existsSync(temp)).toBe(false);
+      expect(result.stderr).toMatch(exists ? /^$/ : /otp upgrade failed/);
+      expect(existsSync(target) && readFileSync(target, "utf8")).toBe(exists ? "new" : false);
+    });
+  },
+);
+
 describe("upgrade release names", () => {
   it("uses zipped platform and architecture assets", () => {
     expect(assetNameForPlatform("darwin", "arm64")).toBe("lazyotp-darwin-arm64.zip");
@@ -73,9 +162,9 @@ describe("upgrade release names", () => {
   });
 
   it("uses the executable name stored inside each archive", () => {
-    expect(binaryNameForPlatform("darwin")).toBe("lazyotp");
-    expect(binaryNameForPlatform("linux")).toBe("lazyotp");
-    expect(binaryNameForPlatform("win32")).toBe("lazyotp.exe");
+    expect(binaryNameForPlatform("darwin")).toBe("otp");
+    expect(binaryNameForPlatform("linux")).toBe("otp");
+    expect(binaryNameForPlatform("win32")).toBe("otp.exe");
   });
 });
 
@@ -105,47 +194,45 @@ function singleFileZipWithMethod(name: string, contents: string, method: number)
 
 describe("extractZipBinary", () => {
   it.each([0, 8])("extracts compression method %i", (method) => {
-    const archive = singleFileZip("lazyotp", "compiled-binary", method);
-    const binary = extractZipBinary(archive, "lazyotp");
+    const archive = singleFileZip("otp", "compiled-binary", method);
+    const binary = extractZipBinary(archive, "otp");
     expect(Buffer.from(binary).toString()).toBe("compiled-binary");
   });
 
-  it("accepts a renamed executable when it is the only file", () => {
-    const archive = singleFileZip("renamed", "compiled-binary", 8);
+  it("lets the previous updater extract otp as the only file", () => {
+    const archive = singleFileZip("otp", "compiled-binary", 8);
     const binary = extractZipBinary(archive, "lazyotp");
     expect(Buffer.from(binary).toString()).toBe("compiled-binary");
   });
 
   it("rejects data that is not a ZIP archive", () => {
-    expect(() => extractZipBinary(Buffer.from("not-an-archive"), "lazyotp")).toThrow(
+    expect(() => extractZipBinary(Buffer.from("not-an-archive"), "otp")).toThrow(
       "not a valid ZIP archive",
     );
   });
 
   it("throws for unsupported compression method", () => {
     // method 12 (bzip2) is neither stored (0) nor deflated (8)
-    const archive = singleFileZipWithMethod("lazyotp", "compiled-binary", 12);
-    expect(() => extractZipBinary(archive, "lazyotp")).toThrow(
-      "unsupported ZIP compression method",
-    );
+    const archive = singleFileZipWithMethod("otp", "compiled-binary", 12);
+    expect(() => extractZipBinary(archive, "otp")).toThrow("unsupported ZIP compression method");
   });
 
   it("throws when the target name is absent and multiple files exist", () => {
     const archive = twoFileZip("other-a", "other-b");
-    expect(() => extractZipBinary(archive, "lazyotp")).toThrow("does not contain lazyotp");
+    expect(() => extractZipBinary(archive, "otp")).toThrow("does not contain otp");
   });
 
   it("throws for an invalid central-directory entry magic number", () => {
     // Corrupt the first byte of the central directory signature
-    const archive = singleFileZip("lazyotp", "binary", 8);
+    const archive = singleFileZip("otp", "binary", 8);
     // The central directory starts right after the local file entry.
     // local header = 30 + name.length + compressed.length bytes
-    const name = Buffer.from("lazyotp");
+    const name = Buffer.from("otp");
     const compressed = deflateRawSync(Buffer.from("binary"));
     const localSize = 30 + name.length + compressed.length;
     const corrupted = Buffer.from(archive);
     corrupted[localSize] = 0xff; // break the 0x02014b50 signature
-    expect(() => extractZipBinary(corrupted, "lazyotp")).toThrow("invalid ZIP entry");
+    expect(() => extractZipBinary(corrupted, "otp")).toThrow("invalid ZIP entry");
   });
 });
 

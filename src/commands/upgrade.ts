@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, renameSync, unlinkSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { chmodSync, renameSync, rmSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import type { CliOptions } from "../shared/types.ts";
 import { REPO, VERSION } from "../shared/constants.ts";
 import { printLine } from "../shared/output.ts";
 
@@ -57,7 +57,7 @@ export function binaryNameForPlatform(platform: string): string | undefined {
   if (platform !== "darwin" && platform !== "linux" && platform !== "win32") {
     return undefined;
   }
-  return platform === "win32" ? "lazyotp.exe" : "lazyotp";
+  return platform === "win32" ? "otp.exe" : "otp";
 }
 
 function formatErrorMessage(cause: unknown): string {
@@ -410,32 +410,21 @@ async function downloadArchive(
   return archive;
 }
 
-async function writeExtractedBinary(binary: Uint8Array, tmpPath: string): Promise<void> {
-  try {
-    await writeFile(tmpPath, binary);
-    if (process.platform !== "win32") {
-      chmodSync(tmpPath, 0o755);
-    }
-  } catch (error) {
-    if (existsSync(tmpPath)) {
-      unlinkSync(tmpPath);
-    }
-    throw error;
-  }
-}
+export const WINDOWS_UPGRADE_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$temp = $env:LAZYOTP_UPGRADE_TEMP
+try {
+  $owner = Get-Process -Id ([int]$env:LAZYOTP_UPGRADE_PID) -ErrorAction SilentlyContinue
+  if ($owner) { $owner.WaitForExit() }
+  [IO.File]::Replace($temp, $env:LAZYOTP_UPGRADE_TARGET, [NullString]::Value)
+  [Console]::Out.WriteLine($env:LAZYOTP_UPGRADE_SUCCESS)
+} catch {
+  [Console]::Error.WriteLine('otp upgrade failed: ' + $_.Exception.Message)
+  [IO.File]::Delete($temp)
+  exit 1
+}`;
 
-async function downloadToTemp(
-  asset: ReleaseAsset,
-  expectedChecksum: string,
-  tmpPath: string,
-  timeoutMs: number,
-): Promise<void> {
-  const archive = await downloadArchive(asset, expectedChecksum, timeoutMs);
-  const binary = extractZipBinary(archive, platformBinaryName());
-  await writeExtractedBinary(binary, tmpPath);
-}
-
-function replaceBinaryOnWindows(tmpPath: string, targetPath: string): void {
+function replaceBinaryOnWindows(tmpPath: string, targetPath: string, success: string): void {
   const helper = Bun.spawn({
     cmd: [
       "powershell.exe",
@@ -445,59 +434,56 @@ function replaceBinaryOnWindows(tmpPath: string, targetPath: string): void {
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      "$target = $env:LAZYOTP_UPGRADE_TARGET; $temp = $env:LAZYOTP_UPGRADE_TEMP; $ownerPid = [int]$env:LAZYOTP_UPGRADE_PID; while (Get-Process -Id $ownerPid -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 100 }; Move-Item -LiteralPath $temp -Destination $target -Force",
+      WINDOWS_UPGRADE_SCRIPT,
     ],
     env: {
       ...process.env,
       LAZYOTP_UPGRADE_TARGET: targetPath,
       LAZYOTP_UPGRADE_TEMP: tmpPath,
       LAZYOTP_UPGRADE_PID: String(process.pid),
+      LAZYOTP_UPGRADE_SUCCESS: success,
     },
-    stdio: ["ignore", "ignore", "ignore"],
+    stdio: ["ignore", "inherit", "inherit"],
     detached: true,
   });
   if (!helper.pid) {
     throw new Error("Failed to start Windows upgrade helper.");
   }
+  helper.unref();
 }
 
-function replaceBinaryWithRollback(tmpPath: string, targetPath: string): void {
-  const backupPath = `${targetPath}.bak`;
+function replaceBinary(tmpPath: string, targetPath: string, success: string): string {
+  if (process.platform === "win32") {
+    replaceBinaryOnWindows(tmpPath, targetPath, success);
+    return "Upgrade scheduled after otp exits. Run 'otp version' to verify.";
+  }
+  chmodSync(tmpPath, 0o755);
+  renameSync(tmpPath, targetPath);
+  return success;
+}
+
+export async function installBinary(
+  binary: Uint8Array,
+  targetPath: string,
+  success: string,
+): Promise<string> {
+  // Give each updater a private file on the same filesystem as the target.
+  const tmpPath = `${targetPath}.${randomUUID()}.tmp`;
+  const file = await open(tmpPath, "wx", 0o600);
   try {
-    renameSync(targetPath, backupPath);
-    renameSync(tmpPath, targetPath);
-    unlinkSync(backupPath);
+    try {
+      await file.writeFile(binary);
+    } finally {
+      await file.close();
+    }
+    return replaceBinary(tmpPath, targetPath, success);
   } catch (error) {
-    if (existsSync(backupPath)) {
-      renameSync(backupPath, targetPath);
-    }
-    if (existsSync(tmpPath)) {
-      unlinkSync(tmpPath);
-    }
+    rmSync(tmpPath, { force: true });
     throw error;
   }
 }
 
-function replaceBinary(tmpPath: string): void {
-  const targetPath = binaryPath();
-  if (process.platform === "win32") {
-    replaceBinaryOnWindows(tmpPath, targetPath);
-    return;
-  }
-  replaceBinaryWithRollback(tmpPath, targetPath);
-}
-
-function ensureUpgradeArgs(args: string[]): void {
-  if (args.length > 0) {
-    throw new Error("Usage: lazyotp upgrade");
-  }
-}
-
-function latestVersionFromRelease(release: Release): string {
-  return release.tag_name.replace(/^v/, "");
-}
-
-async function installLatestRelease(release: Release, timeoutMs: number): Promise<void> {
+async function downloadLatestRelease(release: Release, timeoutMs: number): Promise<Uint8Array> {
   const asset = selectAssetOrThrow(release);
   const checksumAsset = selectChecksumAssetOrThrow(release);
 
@@ -508,23 +494,29 @@ async function installLatestRelease(release: Release, timeoutMs: number): Promis
     throw new Error(`No checksum found for ${asset.name} in ${checksumAsset.name}.`);
   }
 
-  const tmpPath = `${binaryPath()}.tmp`;
-  await downloadToTemp(asset, expectedChecksum, tmpPath, timeoutMs);
-  replaceBinary(tmpPath);
+  const archive = await downloadArchive(asset, expectedChecksum, timeoutMs);
+  return extractZipBinary(archive, platformBinaryName());
 }
 
-export async function commandUpgrade(args: string[], _options: CliOptions): Promise<void> {
-  ensureUpgradeArgs(args);
+export async function commandUpgrade(): Promise<void> {
+  if (!Bun.isStandaloneExecutable && !process.env["LAZYOTP_BIN_PATH"]) {
+    throw new Error("Cannot upgrade otp from source. Update your checkout instead.");
+  }
   const timeoutMs = requestTimeoutMs();
   const release = await fetchLatestRelease(timeoutMs);
-  const latestVersion = latestVersionFromRelease(release);
+  const latestVersion = release.tag_name.replace(/^v/, "");
 
   if (latestVersion === VERSION) {
     printLine(`Already up to date (${VERSION}).`);
     return;
   }
 
-  await installLatestRelease(release, timeoutMs);
-
-  printLine(`Upgraded lazyotp from ${VERSION} to ${latestVersion}.`);
+  const binary = await downloadLatestRelease(release, timeoutMs);
+  printLine(
+    await installBinary(
+      binary,
+      resolve(binaryPath()),
+      `Upgraded otp from ${VERSION} to ${latestVersion}.`,
+    ),
+  );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractSecret, looksLikeSecretInput } from "./secret.ts";
+import { extractSecret } from "./secret.ts";
 
 describe("extractSecret", () => {
   it("returns non-otpauth input unchanged", () => {
@@ -20,20 +20,5 @@ describe("extractSecret", () => {
     expect(() => extractSecret("otpauth://totp/GitHub?issuer=GitHub")).toThrow(
       "otpauth URL is missing the 'secret' query parameter",
     );
-  });
-});
-
-describe("looksLikeSecretInput", () => {
-  it("returns true for otpauth URLs", () => {
-    expect(looksLikeSecretInput("otpauth://totp/GitHub?secret=ABC")).toBe(true);
-  });
-
-  it("returns true for likely base32 secret", () => {
-    expect(looksLikeSecretInput("jbsw-y3dp ehpk3pxp")).toBe(true);
-  });
-
-  it("returns false for short or malformed values", () => {
-    expect(looksLikeSecretInput("ABCDEF")).toBe(false);
-    expect(looksLikeSecretInput("JBSWY3DPEHPK3PX!")).toBe(false);
   });
 });

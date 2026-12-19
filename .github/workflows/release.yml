@@ -49,8 +49,7 @@ jobs:
       # The script owns the Bun target.
       - run: bun run build:${{ matrix.target }}
 
-      # The archive holds the binary under its installed name, lazyotp or
-      # lazyotp.exe, which `lazyotp upgrade` extracts.
+      # Existing installations look up the archive by its lazyotp prefix.
       - name: Package release archive
         shell: bash
         run: |
@@ -59,13 +58,13 @@ jobs:
           if [[ "${{ matrix.target }}" == windows-* ]]; then ext=".exe"; fi
           ARCHIVE="lazyotp-${{ matrix.target }}.zip"
           mkdir -p dist/release
-          cp "dist/lazyotp-${{ matrix.target }}${ext}" "dist/release/lazyotp${ext}"
+          cp "dist/otp-${{ matrix.target }}${ext}" "dist/release/otp${ext}"
           cd dist/release
-          chmod 755 "lazyotp${ext}"
+          chmod 755 "otp${ext}"
           if [[ "${RUNNER_OS}" == "Windows" ]]; then
-            7z a -tzip "${ARCHIVE}" "lazyotp${ext}"
+            7z a -tzip "${ARCHIVE}" "otp${ext}"
           else
-            zip -j "${ARCHIVE}" "lazyotp${ext}"
+            zip -j "${ARCHIVE}" "otp${ext}"
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -87,7 +86,7 @@ jobs:
           merge-multiple: true
           path: dist
 
-      # `lazyotp upgrade` verifies the archive against checksums.txt.
+      # `otp upgrade` verifies the archive against checksums.txt.
       - name: Generate checksums
         shell: bash
         run: |
@@ -95,7 +94,7 @@ jobs:
           cd dist
           sha256sum lazyotp-*.zip > checksums.txt
 
-      # `lazyotp upgrade` reads /releases/latest, so every release is marked Latest.
+      # `otp upgrade` reads /releases/latest, so every release is marked Latest.
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: dist/*
