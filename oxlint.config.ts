@@ -1,18 +1,18 @@
 import cloudflare from "@cloudflare/oxlint-config";
-import { recommended } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "oxlint";
 import type { DummyRule, DummyRuleMap, OxlintConfig } from "oxlint";
 
 // @cloudflare/oxlint-config is the base. `options` is root-only, so it is added back below.
 const { options: presetOptions, ...preset } = cloudflare;
 
-// The anti-slop rules the preset does not carry, published by @jfalava/ts-standard. Absolute
-// paths, as the preset uses, resolve the same from any config that spreads this one.
+// The anti-slop rules the preset does not carry, published by @jfalava/ts-standard. An absolute
+// path, as the preset uses, resolves the same from any config that spreads this one.
 const antiSlop = new URL(import.meta.resolve("@jfalava/ts-standard/oxlint")).pathname;
 
+// The preset turns on oxlint's `react` plugin, whose rules assume React and report other code.
+// This package does not list `react`, so it drops the plugin.
 const plugins: NonNullable<OxlintConfig["plugins"]> = [
   ...(preset.plugins ?? []),
-  ...(recommended.plugins ?? []),
   "eslint",
   "typescript",
   "unicorn",
@@ -113,11 +113,12 @@ const policyRules: DummyRuleMap = {
   "typescript/no-unsafe-type-assertion": "off",
   // Taste: `T[]` and `Array<T>` are both fine.
   "typescript/array-type": "off",
+  // It reads only React's `htmlFor` and reports a plain `<label for>`.
+  "jsx-a11y/label-has-associated-control": "off",
 };
 
 const rules: DummyRuleMap = {
   ...preset.rules,
-  ...recommended.rules,
   ...ownRules,
   ...antiSlopRules,
   ...policyRules,
@@ -132,12 +133,15 @@ const testStrictRules = [
   "typescript/no-unsafe-member-access",
 ].map((rule): [string, DummyRule] => [rule, rules[rule] ?? "off"]);
 
-// Type-aware linting over @cloudflare/oxlint-config, the @effect/tsgo recommended preset, the
-// anti-slop plugins and the project's own rules, which win where they overlap. `bun run lint`
-// also passes `--type-aware --type-check`.
+// Type-aware linting over @cloudflare/oxlint-config, the anti-slop plugin and the project's own
+// rules, which win where they overlap. Effect's own diagnostics run in typecheck and
+// `--type-check` through tsconfig.json's `@effect/language-service` entry. `bun run lint` also
+// passes `--type-aware --type-check`.
 export default defineConfig({
   ...preset,
-  plugins: plugins.filter((plugin, index) => plugins.indexOf(plugin) === index),
+  plugins: plugins.filter(
+    (plugin, index) => plugin !== "react" && plugins.indexOf(plugin) === index,
+  ),
   jsPlugins: [...(preset.jsPlugins ?? []), { name: "anti-slop", specifier: antiSlop }],
   // The preset turns oxlint's correctness category off.
   categories: { correctness: "error" },
