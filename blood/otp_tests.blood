@@ -1,0 +1,53 @@
+namespace otp
+
+priv const RFC_SECRET: str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+
+priv fn code_at(secret: str, seconds: u64, digits: u64, period: u64) -> str fails { Refused } {
+    totp(decode_base32(secret)?, seconds, digits, period)
+}
+
+priv fn refusal_of_secret(secret: str) -> str {
+    try { decode_base32(secret)?; "" } catch { Refused { message } => message.clone() }
+}
+
+priv fn refusal_of_input(raw: str) -> str {
+    try { parse_input(raw)?; "" } catch { Refused { message } => message.clone() }
+}
+
+// RFC 6238 appendix B, the SHA-1 rows.
+test "matches every RFC 6238 SHA-1 vector" {
+    let times: Vec<u64> = [59, 1111111109, 1111111111, 1234567890, 2000000000, 20000000000]
+    let codes = ["94287082", "07081804", "14050471", "89005924", "69279037", "65353130"]
+    for i in 0..times.len() {
+        assert code_at(RFC_SECRET, times[i], 8, 30)? == codes[i]
+    }
+}
+
+test "reads secrets as authenticator apps print them" {
+    assert code_at("gezd-gnbv gy3tqojq gezdgnbvgy3tqojq", 59, 8, 30)? == "94287082"
+    // Non-zero trailing bits, which strict RFC 4648 decoding refuses.
+    assert decode_base32("MZ")?.len() == 1
+}
+
+test "ignores padding and changes codes at a custom period boundary" {
+    assert code_at("MZXW6===", 89, 6, 45)? == "398408"
+    assert code_at("MZXW6", 90, 6, 45)? == "005680"
+}
+
+test "refuses bad secrets" {
+    assert refusal_of_secret("   ") == "Secret cannot be empty"
+    assert refusal_of_secret("A=") == "Secret did not decode to any bytes"
+    assert refusal_of_secret("JBSWY3DPEHPK3PX!") == "Invalid Base32 character in secret: !"
+}
+
+test "reads one line, bare or as an otpauth URL" {
+    assert parse_input("\u{feff} MZXW6 \r\n")? == "MZXW6"
+    assert parse_input("otpauth://totp/A?issuer=B&%73ecret=MZ%58W+6&secret=X#f")? == "MZXW 6"
+    assert parse_input("otpauth://totp/A?se\tcret=MZXW6&secret=X\u{1}")? == "MZXW6"
+    assert refusal_of_input("MZXW6\nMZXW6\n") == "Enter one secret or otpauth URL on a single line"
+    assert refusal_of_input(" \n") == "Enter one secret or otpauth URL on a single line"
+    assert refusal_of_input("otpauth://[") == "Invalid otpauth URL"
+    assert refusal_of_input("otpauth://totp:65536/A?secret=MZXW6") == "Invalid otpauth URL"
+    assert refusal_of_input("otpauth://totp/A?issuer=B")
+        == "otpauth URL is missing the 'secret' query parameter"
+}
