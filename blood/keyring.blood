@@ -1,0 +1,93 @@
+namespace otp
+
+// Entries live in the Secret Service, reached through libsecret's `secret-tool`. Each one carries
+// `application lazyotp-blood`, and every call below asks for it. The official CLI's entries do not
+// have it, so no service or alias name can reach them.
+priv fn attributes(service: str) -> Vec<str> {
+    ["application", APP, "service", service.clone()]
+}
+
+priv fn account_attributes(a: Account) -> Vec<str> {
+    let all = attributes(a.service)
+    all.push("alias")
+    all.push(a.alias.clone())
+    all
+}
+
+/// Runs `secret-tool` and answers its output, or `.None` when it found no entry.
+priv fn secret_tool(
+    move args: Vec<str>, move attributes: Vec<str>, stdin: str, move stdout: std.sys.Stream,
+) -> Option<std.sys.Output> needs { std.sys.Process } fails { Refused } {
+    // In the C locale secret-tool refuses names that are not ASCII.
+    let cmd = std.sys.command("env")
+    cmd.args = ["LC_ALL=C.UTF-8", "secret-tool"]
+    cmd.args.append_move(move args)
+    cmd.args.append_move(move attributes)
+    let options = std.sys.SpawnOptions.piped()
+    options.stdout = move stdout
+    options.stderr = .Capture
+    let sent = false
+    let out = try {
+        let child = std.sys.spawn_io(cmd, options)?
+        sent = try { child.write_all(stdin)?; true } catch {
+            // A child that has already quit says why in its output.
+            std.sys.IoError { kind, .. } if kind is .BrokenPipe => false,
+            // Closing the pipe now would store the part of the secret that was written.
+            std.sys.IoError { .. } => {
+                std.sys.IoChild.abort(move child)
+                fail Refused { message: "Could not send the secret to secret-tool" }
+            },
+        }
+        std.sys.IoChild.close(move child)?
+    } catch {
+        std.sys.IoError { .. } => fail Refused { message: "Could not run secret-tool" },
+        _ => ?,
+    }
+    if out.status is .Code { code } {
+        if code == 0 && sent { return .Some(out) }
+        if code == 127 { fail Refused { message: "secret-tool is missing. Install libsecret." } }
+        if code == 1 && out.stderr.trim().is_empty() { return .None }
+    }
+    fail Refused { message: "Credential manager failed: ${out.stderr.trim()}" }
+}
+
+/// `secret-tool` cuts longer secrets off here, and exits 0.
+priv const MAX_SECRET: u64 = 8191
+
+pub fn store(a: Account, secret: str) needs { std.sys.Process } fails { Refused } {
+    if secret.len() > MAX_SECRET { fail Refused { message: "Secret is too long to store" } }
+    let label = "--label=$APP: ${a.service}/${a.alias}"
+    let done = secret_tool(["store", label], account_attributes(a), secret, .Null)?
+    if done is .None { fail Refused { message: "Credential manager did not store the secret" } }
+}
+
+pub fn lookup(a: Account) -> Option<str> needs { std.sys.Process } fails { Refused } {
+    let .Some(out) = secret_tool(["lookup"], account_attributes(a), "", .Capture)? else {
+        return .None
+    }
+    .Some(out.stdout.clone())
+}
+
+/// Whether there was an entry to delete.
+pub fn delete(a: Account) -> bool needs { std.sys.Process } fails { Refused } {
+    secret_tool(["clear"], account_attributes(a), "", .Null)?.is_some()
+}
+
+/// The aliases in what `secret-tool search` prints on standard error.
+priv fn aliases_in(listing: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in listing.lines() {
+        if (try line.strip_prefix("attribute.alias = ")).ok() is .Some(alias) {
+            found.push(alias.clone())
+        }
+    }
+    found.sort()
+    found
+}
+
+pub fn list(service: str) -> Vec<str> needs { std.sys.Process } fails { Refused } {
+    // `search` prints secrets on standard output, which is dropped unread.
+    let found = secret_tool(["search", "--all"], attributes(service), "", .Null)?
+    let .Some(out) = found else { return [] }
+    aliases_in(out.stderr)
+}

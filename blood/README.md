@@ -1,22 +1,37 @@
 # otp in Blood
 
-An experiment: `otp --secret` from lazyotp, written in [Blood](https://github.com/anomalyco/blood)
-0.0.19. It reads one Base32 secret or `otpauth://` URL from the hidden prompt or stdin, prints the
-code and stores nothing. It has no `add`, `rm`, `ls`, `upgrade` or stored accounts.
+An experiment: lazyotp's `otp`, written in [Blood](https://github.com/anomalyco/blood) 0.0.19 as
+`otp-blood`. It has everything except `upgrade`.
 
 **Do not use it with real secrets.** Blood is pre-alpha and its cryptography is unaudited.
 
 ```bash
 cd blood
 blood test
-blood build -o otp
-echo GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ | ./otp --secret -p 4294967296 # 755224 (RFC 4226, counter 0)
+blood build -o otp-blood
+echo GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ | ./otp-blood --secret -p 4294967296 # 755224 (RFC 4226, counter 0)
+echo GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ | ./otp-blood add test
+./otp-blood test
+./otp-blood ls
+./otp-blood rm test
 ```
 
-Known differences from the TypeScript CLI:
+## Storage
+
+Secrets go to the Secret Service through libsecret's `secret-tool`, so storage works on Linux only.
+Every entry carries the attribute `application=lazyotp-blood`, and every lookup, listing and
+deletion asks for it. The official `otp` does not set it, so neither program can see or change the
+other's entries, even with the same `--service` and alias. There is no alias index and no lock file:
+`ls` searches the credential manager.
+
+To delete everything it stored: `secret-tool clear application lazyotp-blood`.
+
+## Known differences from the TypeScript CLI
 
 - Mistyped options exit with status 2 and Blood's own wording, not status 1.
 - `-h` wins over a mistyped option after it, and `--help-all` exists.
-- `version` and `help` ignore `--digits` and `--period`.
+- Services and aliases cannot start with `-` or contain control characters.
+- Secrets over 8191 bytes are not stored, because `secret-tool` would cut them off.
+- `ls` sorts by byte, so `Z` comes before `a`.
 - Letters that JavaScript uppercases to several, such as `ß` to `SS`, are refused.
 - `otpauth://` URLs with an IPv6 host are refused.

@@ -1,0 +1,121 @@
+namespace otp
+
+pub const APP: str = "lazyotp-blood"
+
+/// Generate one-time passwords (a Blood experiment, not for real secrets)
+@derive(cli.Command)
+@cli.Command(after_help: """
+Commands:
+  [alias]      Print the current code (default alias: "default")
+  add [alias]  Store or replace a secret in the credential manager
+  rm [alias]   Delete a stored secret
+  ls           List aliases without secrets
+  version      Print the version
+  help         Show this help
+
+Entries are separate from those of the official otp.
+""")
+pub struct Options {
+    @cli.Command(help: "Generate a code without storing the secret")
+    secret: bool,
+    @cli.Command(short: "s", last_wins: true, help: "Credential service [default: lazyotp-blood]")
+    service: Option<str>,
+    @cli.Command(short: "a", last_wins: true, help: "Select an alias, even a command name like ls")
+    alias: Option<str>,
+    @cli.Command(short: "d", last_wins: true, help: "Code length, 1 to 10 [default: 6]")
+    digits: Option<str>,
+    @cli.Command(short: "p", last_wins: true, help: "Code lifetime in seconds [default: 30]")
+    period: Option<str>,
+    @cli.Command(short: "v", help: "Print the version")
+    version: bool,
+    @cli.Command(positional: true, value_name: "ARG", help: "An alias, or a command and its alias")
+    args: Vec<str>,
+}
+
+/// Where a secret is stored.
+@derive(std.Eq, std.Show)
+pub struct Account {
+    pub service: str,
+    pub alias: str,
+}
+
+@derive(std.Eq, std.Show)
+pub enum Action {
+    Help,
+    Version,
+    /// `from` is `.None` for a one-off secret.
+    Code { from: Option<Account>, digits: u64, period: u64 },
+    Add { to: Account },
+    Remove { account: Account },
+    List { service: str },
+}
+
+/// JavaScript's largest safe integer, the limit the TypeScript CLI has.
+priv const MAX_INT: u64 = 9_007_199_254_740_991
+
+priv fn positive_int(given: Option<str>, name: str, fallback: u64) -> u64 fails { Refused } {
+    let .Some(text) = given else { return fallback }
+    let n = std.text.parse_u64(text) ?? 0
+    // `parse_u64` takes a leading `+`; the TypeScript CLI does not.
+    if text.starts_with("+") || n == 0 || n > MAX_INT {
+        fail Refused { message: "--$name must be a positive integer" }
+    }
+    n
+}
+
+/// Refuses names `secret-tool` would read as an option or `ls` could not print on one line.
+priv fn check_name(name: str, what: str) fails { Refused } {
+    if name.starts_with("-") { fail Refused { message: "$what must not start with '-'" } }
+    for c in name.chars() {
+        if c < ' ' || c == 0x7f {
+            fail Refused { message: "$what must not contain control characters" }
+        }
+    }
+}
+
+priv fn account(options: Options, args: [str], service: str) -> Account fails { Refused } {
+    if args.len > 1 || (args.len > 0 && options.alias.is_some()) {
+        fail Refused { message: "Pass only one alias. Use 'otp-blood --help' for usage." }
+    }
+    let given = if args.len > 0 { args[0].clone() } else { options.alias.clone() ?? "default" }
+    let alias = trim_space(given)
+    if alias.is_empty() { fail Refused { message: "Alias must not be empty" } }
+    check_name(alias, "Alias")?
+    Account { service: service.clone(), alias }
+}
+
+/// What the parsed command line asks for.
+pub fn action(options: Options) -> Action fails { Refused } {
+    if options.version { return .Version }
+    let service = options.service.clone() ?? APP
+    if trim_space(service).is_empty() { fail Refused { message: "--service must not be empty" } }
+    check_name(service, "--service")?
+    let command = if options.args.len() > 0 { options.args[0].clone() } else { "" }
+    let commands: Vec<str> = ["add", "rm", "ls", "upgrade", "help", "version"]
+    if !commands.contains(command) {
+        if options.secret
+            && (options.args.len() > 0 || options.alias.is_some() || options.service.is_some()) {
+            fail Refused {
+                message: "Use --secret without an alias or service. Enter the secret on stdin."
+            }
+        }
+        let digits = positive_int(options.digits, "digits", 6)?
+        if digits > 10 { fail Refused { message: "--digits must be <= 10" } }
+        let named = account(options, options.args.view_of(), service)?
+        let from: Option<Account> = if options.secret { .None } else { .Some(named) }
+        return .Code { from, digits, period: positive_int(options.period, "period", 30)? }
+    }
+    if options.secret || options.digits.is_some() || options.period.is_some() {
+        fail Refused { message: "--secret, --digits and --period are only for generating codes" }
+    }
+    let rest = options.args.view_of()[1..]
+    if command == "add" { return .Add { to: account(options, rest, service)? } }
+    if command == "rm" { return .Remove { account: account(options, rest, service)? } }
+    if rest.len > 0 || options.alias.is_some() || (command != "ls" && options.service.is_some()) {
+        fail Refused { message: "Usage: otp-blood $command" }
+    }
+    if command == "ls" { return .List { service } }
+    if command == "help" { return .Help }
+    if command == "version" { return .Version }
+    fail Refused { message: "This experiment has no releases to upgrade to" }
+}

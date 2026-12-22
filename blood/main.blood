@@ -2,33 +2,6 @@ namespace otp
 
 pub const VERSION: str = "0.1.0"
 
-/// Generate one-time passwords without storing the secret
-@derive(cli.Command)
-pub struct Options {
-    @cli.Command(help: "Read a Base32 secret or otpauth URL from the prompt or stdin")
-    secret: bool,
-    @cli.Command(short: "d", last_wins: true, help: "Code length, 1 to 10", default: "6")
-    digits: str,
-    @cli.Command(short: "p", last_wins: true, help: "Code lifetime in seconds", default: "30")
-    period: str,
-    @cli.Command(short: "v", help: "Print the version")
-    version: bool,
-    @cli.Command(positional: true, help: "help or version")
-    command: Vec<str>,
-}
-
-/// JavaScript's largest safe integer, the limit the TypeScript CLI has.
-priv const MAX_INT: u64 = 9_007_199_254_740_991
-
-priv fn positive_int(text: str, name: str) -> u64 fails { Refused } {
-    let n = std.text.parse_u64(text) ?? 0
-    // `parse_u64` takes a leading `+`; the TypeScript CLI does not.
-    if text.starts_with("+") || n == 0 || n > MAX_INT {
-        fail Refused { message: "--$name must be a positive integer" }
-    }
-    n
-}
-
 priv fn read_line() -> str needs { std.sys.Stdio, std.sys.Tty } fails { Refused } {
     if std.sys.Stdio.is_tty(0) {
         let typed = try {
@@ -48,49 +21,67 @@ priv fn read_line() -> str needs { std.sys.Stdio, std.sys.Tty } fails { Refused 
 
 /// The one secret in `raw`, which may be an otpauth URL.
 pub fn parse_input(raw: str) -> str fails { Refused } {
-    let from: u64 = raw.len()
-    let to: u64 = 0
-    let at: u64 = 0
-    while at < raw.len() {
-        let next = std.text.decode_char(raw, at)
-        if !is_space(next.c) {
-            from = std.num.min(from, at)
-            to = at + next.len
-        }
-        at += next.len
-    }
-    let input = if from < to { raw[from..to].clone() } else { "" }
+    let input = trim_space(raw)
     if input.is_empty() || input.contains("\n") || input.contains("\r") {
         fail Refused { message: "Enter one secret or otpauth URL on a single line" }
     }
     extract_secret(input)?
 }
 
-/// The text to print for `options`.
+priv fn shown(a: Account) -> str { "service=\"${a.service}\", alias=\"${a.alias}\"" }
+
+/// Does what `options` asks and answers the text to print.
 pub fn run(options: Options) -> str
-    needs { std.sys.Clock, std.sys.Stdio, std.sys.Tty } fails { Refused } {
-    let bare = options.command.len() == 1 && !options.secret
-    if options.version || (bare && options.command[0] == "version") { return "$VERSION\n" }
-    if bare && options.command[0] == "help" {
-        return cli.help(cli.describe<Options>("otp"), cli.ROOT_CMD, .Long)
+    needs { std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { Refused } {
+    match action(options)? {
+        .Help => cli.help(cli.describe<Options>("otp-blood"), cli.ROOT_CMD, .Long),
+        .Version => "$VERSION\n",
+        .Code { from, digits, period } => {
+            let secret = ""
+            if from is .Some(a) {
+                let .Some(stored) = lookup(a)? else {
+                    fail Refused {
+                        message: "No secret found for ${shown(a)}. Use 'otp-blood add [alias]' to store one."
+                    }
+                }
+                secret = stored
+            } else {
+                secret = parse_input(read_line()?)?
+            }
+            let key = decode_base32(secret)?
+            let seconds = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()
+            let code = totp(key, seconds, digits, period)
+            "$code\n"
+        },
+        .Add { to } => {
+            let secret = parse_input(read_line()?)?
+            decode_base32(secret)?
+            store(to, secret)?
+            "Stored OTP secret in OS credential manager (${shown(to)}).\n"
+        },
+        .Remove { account } => {
+            if delete(account)? {
+                "Deleted stored secret (${shown(account)}).\n"
+            } else {
+                "No secret found to delete (${shown(account)}).\n"
+            }
+        },
+        .List { service } => {
+            let aliases = list(service)?
+            if aliases.is_empty() { return "No stored secrets found for service=\"$service\".\n" }
+            let text = ""
+            for alias in aliases {
+                text.push(alias)
+                text.push("\n")
+            }
+            text
+        },
     }
-    if !options.secret {
-        fail Refused { message: "This prototype stores nothing. Use 'otp --secret'." }
-    }
-    if options.command.len() > 0 {
-        fail Refused { message: "Use --secret without an alias or service. Enter the secret on stdin." }
-    }
-    let digits = positive_int(options.digits, "digits")?
-    if digits > 10 { fail Refused { message: "--digits must be <= 10" } }
-    let period = positive_int(options.period, "period")?
-    let key = decode_base32(parse_input(read_line()?)?)?
-    let seconds = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()
-    let code = totp(key, seconds, digits, period)
-    "$code\n"
 }
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Tty } {
-    cli.run_as<Options>("otp", "") { options =>
+pub fn main() -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+    cli.run_as<Options>("otp-blood", "") { options =>
         try {
             std.sys.Stdio.write_out(run(options)?)?
             0
