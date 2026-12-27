@@ -1,6 +1,6 @@
 # otp in Blood
 
-An experiment: lazyotp's `otp`, written in [Blood](https://github.com/anomalyco/blood) 0.0.19 as
+An experiment: lazyotp's `otp`, written in [Blood](https://github.com/anomalyco/blood) 0.0.25 as
 `otp-blood`. It has everything except `upgrade`.
 
 **Do not use it with real secrets.** Blood is pre-alpha and its cryptography is unaudited.
