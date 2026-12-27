@@ -1,0 +1,106 @@
+namespace otp
+
+priv const RFC_SECRET: str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+
+priv fn code_at(secret: str, seconds: u64, digits: u64, period: u64) -> str fails { Refused } {
+    totp(decode_base32(secret)?, seconds, digits, period)
+}
+
+priv fn refusal_of_secret(secret: str) -> str {
+    try { decode_base32(secret)?; "" } catch { Refused { message } => message.clone() }
+}
+
+priv fn refusal_of_input(raw: str) -> str {
+    try { parse_input(raw)?; "" } catch { Refused { message } => message.clone() }
+}
+
+// RFC 6238 appendix B, the SHA-1 rows.
+test "matches every RFC 6238 SHA-1 vector" {
+    let times: Vec<u64> = [59, 1111111109, 1111111111, 1234567890, 2000000000, 20000000000]
+    let codes = ["94287082", "07081804", "14050471", "89005924", "69279037", "65353130"]
+    for i in 0..times.len() {
+        assert code_at(RFC_SECRET, times[i], 8, 30)? == codes[i]
+    }
+}
+
+test "reads secrets as authenticator apps print them" {
+    assert code_at("gezd-gnbv gy3tqojq gezdgnbvgy3tqojq", 59, 8, 30)? == "94287082"
+    // Non-zero trailing bits, which strict RFC 4648 decoding refuses.
+    assert decode_base32("MZ")?.len() == 1
+}
+
+test "ignores padding and changes codes at a custom period boundary" {
+    assert code_at("MZXW6===", 89, 6, 45)? == "398408"
+    assert code_at("MZXW6", 90, 6, 45)? == "005680"
+}
+
+test "refuses bad secrets" {
+    assert refusal_of_secret("   ") == "Secret cannot be empty"
+    assert refusal_of_secret("A=") == "Secret did not decode to any bytes"
+    assert refusal_of_secret("JBSWY3DPEHPK3PX!") == "Invalid Base32 character in secret: !"
+}
+
+test "reads one line, bare or as an otpauth URL" {
+    assert parse_input("\u{feff} MZXW6 \r\n")? == "MZXW6"
+    assert parse_input("otpauth://totp/A?issuer=B&%73ecret=MZ%58W+6&secret=X#f")? == "MZXW 6"
+    assert parse_input("otpauth://totp/A?se\tcret=MZXW6&secret=X\u{1}")? == "MZXW6"
+    assert refusal_of_input("MZXW6\nMZXW6\n") == "Enter one secret or otpauth URL on a single line"
+    assert refusal_of_input(" \n") == "Enter one secret or otpauth URL on a single line"
+    assert refusal_of_input("otpauth://[") == "Invalid otpauth URL"
+    assert refusal_of_input("otpauth://totp:65536/A?secret=MZXW6") == "Invalid otpauth URL"
+    assert refusal_of_input("otpauth://totp/A?issuer=B")
+        == "otpauth URL is missing the 'secret' query parameter"
+}
+
+priv fn action_of(args: Vec<str>) -> Action fails { Refused } {
+    action(try { cli.parse<Options>(args)? } catch {
+        cli.Usage { message, .. } => fail Refused { message: message.clone() },
+    })?
+}
+
+priv fn refusal_of_args(args: Vec<str>) -> str {
+    try { action_of(args)?; "" } catch { Refused { message } => message.clone() }
+}
+
+priv fn at(service: str, alias: str) -> Account {
+    Account { service: service.clone(), alias: alias.clone() }
+}
+
+test "reads aliases, commands and options" {
+    let own = at("lazyotp-blood", "default")
+    assert action_of([])? == Action.Code { from: .Some(own), digits: 6, period: 30 }
+    assert action_of(["-d", "8", "github", "--service=work", "--period", "60"])?
+        == Action.Code { from: .Some(at("work", "github")), digits: 8, period: 60 }
+    assert action_of(["--secret"])? == Action.Code { from: .None, digits: 6, period: 30 }
+    assert action_of(["--alias", "ls"])?
+        == Action.Code { from: .Some(at("lazyotp-blood", "ls")), digits: 6, period: 30 }
+    assert action_of(["add", " github "])? == Action.Add { to: at("lazyotp-blood", "github") }
+    assert action_of(["rm", "version", "-s", "work"])?
+        == Action.Remove { account: at("work", "version") }
+    assert action_of(["ls", "-s", "work"])? == Action.List { service: "work" }
+}
+
+test "refuses ambiguous or unsafe arguments" {
+    assert refusal_of_args(["rm", "one", "two"]).contains("only one alias")
+    assert refusal_of_args(["rm", "github", "-a", "work"]).contains("only one alias")
+    assert refusal_of_args(["--alias", "  "]) == "Alias must not be empty"
+    assert refusal_of_args(["--service="]) == "--service must not be empty"
+    assert refusal_of_args(["--secret", "-s", "work"]).contains("without an alias or service")
+    assert refusal_of_args(["rm", "--secret"]).contains("only for generating codes")
+    assert refusal_of_args(["ls", "github"]) == "Usage: otp-blood ls"
+    assert refusal_of_args(["--digits=11"]) == "--digits must be <= 10"
+    assert refusal_of_args(["--period=+30"]) == "--period must be a positive integer"
+    // secret-tool would read this alias as an option.
+    assert refusal_of_args(["add", "--", "--all"]) == "Alias must not start with '-'"
+    assert refusal_of_args(["add", "a\nb"]) == "Alias must not contain control characters"
+}
+
+test "lists only alias attributes" {
+    let listing = """
+attribute.application = lazyotp-blood
+attribute.alias = b = c
+attribute.service = attribute.alias = x
+attribute.alias = a
+"""
+    assert aliases_in(listing) == ["a", "b = c"]
+}

@@ -1,0 +1,61 @@
+namespace otp
+
+/// Whether `new URL` accepts `authority` in an `otpauth://` URL. Refuses every bracketed IPv6
+/// host, even a valid one, because no otpauth URL has one.
+priv fn is_valid_authority(authority: str) -> bool {
+    let from: u64 = try { authority.rfind("@")? + 1 } catch { std.NotFound { .. } => 0 }
+    let host_port: view str = authority[from..]
+    let host_end = host_port.find(":") ?? host_port.len()
+    let host: view str = host_port[0..host_end]
+    if host.is_empty() && (from > 0 || host_end < host_port.len()) { return false }
+    for c in host.chars() {
+        if c == 0 || c == ' ' || c == '<' || c == '>' || c == '[' || c == '\\' || c == ']'
+            || c == '^' || c == '|' { return false }
+    }
+    if host_end >= host_port.len() { return true }
+    let port: view str = host_port[host_end + 1..]
+    let number: u64 = 0
+    for c in port.chars() {
+        if c < '0' || c > '9' { return false }
+        number = number * 10 + (c - '0').to_u64()
+        if number > 65535 { return false }
+    }
+    true
+}
+
+/// The first `secret` parameter of `query`, or `""`.
+priv fn first_secret(query: str) -> str {
+    for pair in query.split("&") {
+        let name_end = pair.find("=") ?? pair.len()
+        let name = ""
+        std.enc.push_percent_decode_form_lossy(mut name, pair[0..name_end])
+        if name != "secret" { continue }
+        let secret = ""
+        if name_end < pair.len() {
+            std.enc.push_percent_decode_form_lossy(mut secret, pair[name_end + 1..])
+        }
+        return secret
+    }
+    ""
+}
+
+/// The secret in an `otpauth://` URL's query, or `input` itself when it is not one.
+pub fn extract_secret(input: str) -> str fails { Refused } {
+    let scheme = "otpauth://"
+    if !input.starts_with(scheme) { return input.clone() }
+    // `new URL` drops tabs, and control characters at the end.
+    let cleaned = input.trim_bytes({ b => b <= ' ' }).replace("\t", "")
+    let rest: view str = cleaned[scheme.len()..]
+    let url: view str = rest[0..(rest.find("#") ?? rest.len())]
+    let query_at = url.find("?") ?? url.len()
+    let before_query: view str = url[0..query_at]
+    let authority_end = before_query.find("/") ?? before_query.len()
+    if !is_valid_authority(before_query[0..authority_end]) {
+        fail Refused { message: "Invalid otpauth URL" }
+    }
+    if query_at < url.len() {
+        let secret = first_secret(url[query_at + 1..])
+        if !secret.is_empty() { return secret }
+    }
+    fail Refused { message: "otpauth URL is missing the 'secret' query parameter" }
+}
