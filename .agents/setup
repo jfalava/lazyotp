@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares an Amp orb: the Bun that package.json pins and the locked dependencies.
+# Prepares an Amp orb: Clang, libsecret's secret-tool and the Blood that package.blood pins.
 # Amp can run it again on a restored snapshot, so every step skips work already done.
 set -euo pipefail
 
@@ -7,24 +7,23 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 step() { printf '[setup +%ss] %s\n' "$SECONDS" "$1"; }
 
-# The orb base image ships Node.js. Without it Bun runs the tools itself, and tla:check fails on Bun.
-if ! command -v node >/dev/null; then
-  echo "Node.js is missing; bun run tla:check needs it (24 or 26)." >&2
-  exit 1
+if ! command -v clang >/dev/null || ! command -v secret-tool >/dev/null; then
+  step "Installing Clang and secret-tool"
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq clang libsecret-tools
 fi
 
-# ~/.local/bin comes before the base image's /usr/local/bin/bun on every orb PATH.
-bin="$HOME/.local/bin"
-export PATH="$bin:$PATH"
-
-version="$(jq -r '.packageManager | ltrimstr("bun@")' package.json)"
-if [[ "$("$bin/bun" --version 2>/dev/null)" != "$version" ]]; then
-  step "Installing Bun $version"
-  curl -fsSL --compressed https://bun.sh/install | BUN_INSTALL="$HOME/.local" bash -s "bun-v$version"
-  ln -sf bun "$bin/bunx"
+version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' package.blood)"
+if [[ ! -x "$HOME/.blood/toolchains/v$version/blood" ]]; then
+  step "Installing Blood $version"
+  installer="$(mktemp)"
+  curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$installer"
+  sh "$installer" --version "$version"
+  rm -f "$installer"
 fi
 
-step "Installing dependencies with Bun $(bun --version)"
-bun install --frozen-lockfile
+# ~/.local/bin is on every orb PATH; ~/.blood/bin is not.
+mkdir -p "$HOME/.local/bin"
+ln -sf "$HOME/.blood/bin/blood" "$HOME/.local/bin/blood"
 
-step "Done with Node.js $(node --version)"
+step "Done with $("$HOME/.local/bin/blood" --version)"

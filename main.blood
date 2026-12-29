@@ -1,6 +1,6 @@
 namespace otp
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.7.0"
 
 priv fn read_line() -> str needs { std.sys.Stdio, std.sys.Tty } fails { Refused } {
     if std.sys.Stdio.is_tty(0) {
@@ -34,14 +34,14 @@ priv fn shown(a: Account) -> str { "service=\"${a.service}\", alias=\"${a.alias}
 pub fn run(options: Options) -> str
     needs { std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Tty } fails { Refused } {
     match action(options)? {
-        .Help => cli.help(cli.describe<Options>("otp-blood"), cli.ROOT_CMD, .Long),
+        .Help => cli.help(cli.describe<Options>("otp"), cli.ROOT_CMD, .Long),
         .Version => "$VERSION\n",
         .Code { from, digits, period } => {
             let secret = ""
             if from is .Some(a) {
                 let .Some(stored) = lookup(a)? else {
                     fail Refused {
-                        message: "No secret found for ${shown(a)}. Use 'otp-blood add [alias]' to store one."
+                        message: "No secret found for ${shown(a)}. Use 'otp add [alias]' to store one."
                     }
                 }
                 secret = stored
@@ -81,7 +81,7 @@ pub fn run(options: Options) -> str
 
 pub fn main() -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
-    cli.run_as<Options>("otp-blood", "") { options =>
+    cli.run_as<Options>("otp", "") { options =>
         try {
             std.sys.Stdio.write_out(run(options)?)?
             0
