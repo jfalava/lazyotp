@@ -87,7 +87,7 @@ test "refuses ambiguous or unsafe arguments" {
     assert refusal_of_args(["--service="]) == "--service must not be empty"
     assert refusal_of_args(["--secret", "-s", "work"]).contains("without an alias or service")
     assert refusal_of_args(["rm", "--secret"]).contains("only for generating codes")
-    assert refusal_of_args(["ls", "github"]) == "Usage: otp-blood ls"
+    assert refusal_of_args(["ls", "github"]) == "Usage: otp ls"
     assert refusal_of_args(["--digits=11"]) == "--digits must be <= 10"
     assert refusal_of_args(["--period=+30"]) == "--period must be a positive integer"
     // secret-tool would read this alias as an option.

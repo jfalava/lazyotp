@@ -38,7 +38,7 @@ priv fn base32_value(c: std.text.Char) -> u32 fails { Refused } {
 
 /// Decodes a Base32 secret as authenticator apps print it: any case, with spaces, hyphens and
 /// padding. `std.enc.base32_decode_vec` is strict and refuses secrets whose last bits are not
-/// zero, which the TypeScript CLI accepts.
+/// zero, which this CLI accepts.
 pub fn decode_base32(secret: str) -> Vec<u8> fails { Refused } {
     let key: Vec<u8> = []
     let seen = false

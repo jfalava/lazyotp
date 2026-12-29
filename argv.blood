@@ -2,7 +2,7 @@ namespace otp
 
 pub const APP: str = "lazyotp-blood"
 
-/// Generate one-time passwords (a Blood experiment, not for real secrets)
+/// Generate one-time passwords (an experiment, not for real secrets)
 @derive(cli.Command)
 @cli.Command(after_help: """
 Commands:
@@ -13,7 +13,7 @@ Commands:
   version      Print the version
   help         Show this help
 
-Entries are separate from those of the official otp.
+Entries are separate from those of the old TypeScript otp.
 """)
 pub struct Options {
     @cli.Command(help: "Generate a code without storing the secret")
@@ -50,13 +50,13 @@ pub enum Action {
     List { service: str },
 }
 
-/// JavaScript's largest safe integer, the limit the TypeScript CLI has.
+/// The largest integer a double holds exactly (2^53 - 1).
 priv const MAX_INT: u64 = 9_007_199_254_740_991
 
 priv fn positive_int(given: Option<str>, name: str, fallback: u64) -> u64 fails { Refused } {
     let .Some(text) = given else { return fallback }
     let n = std.text.parse_u64(text) ?? 0
-    // `parse_u64` takes a leading `+`; the TypeScript CLI does not.
+    // `parse_u64` takes a leading `+`; this CLI does not.
     if text.starts_with("+") || n == 0 || n > MAX_INT {
         fail Refused { message: "--$name must be a positive integer" }
     }
@@ -75,7 +75,7 @@ priv fn check_name(name: str, what: str) fails { Refused } {
 
 priv fn account(options: Options, args: [str], service: str) -> Account fails { Refused } {
     if args.len > 1 || (args.len > 0 && options.alias.is_some()) {
-        fail Refused { message: "Pass only one alias. Use 'otp-blood --help' for usage." }
+        fail Refused { message: "Pass only one alias. Use 'otp --help' for usage." }
     }
     let given = if args.len > 0 { args[0].clone() } else { options.alias.clone() ?? "default" }
     let alias = trim_space(given)
@@ -112,10 +112,10 @@ pub fn action(options: Options) -> Action fails { Refused } {
     if command == "add" { return .Add { to: account(options, rest, service)? } }
     if command == "rm" { return .Remove { account: account(options, rest, service)? } }
     if rest.len > 0 || options.alias.is_some() || (command != "ls" && options.service.is_some()) {
-        fail Refused { message: "Usage: otp-blood $command" }
+        fail Refused { message: "Usage: otp $command" }
     }
     if command == "ls" { return .List { service } }
     if command == "help" { return .Help }
     if command == "version" { return .Version }
-    fail Refused { message: "This experiment has no releases to upgrade to" }
+    fail Refused { message: "otp cannot upgrade itself. Build the new version from source." }
 }

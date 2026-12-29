@@ -1,8 +1,8 @@
 namespace otp
 
 // Entries live in the Secret Service, reached through libsecret's `secret-tool`. Each one carries
-// `application lazyotp-blood`, and every call below asks for it. The official CLI's entries do not
-// have it, so no service or alias name can reach them.
+// `application lazyotp-blood`, and every call below asks for it. Entries of the old TypeScript CLI
+// do not have it, so no service or alias name can reach them.
 priv fn attributes(service: str) -> Vec<str> {
     ["application", APP, "service", service.clone()]
 }

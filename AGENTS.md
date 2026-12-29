@@ -1,9 +1,12 @@
 ## Commands
 
-- `bun run check` is the read-only gate. It never rewrites files.
-- `bun run fix` applies lint autofixes and formatting.
-- CI: `.github/workflows/ci.yml` runs `bun run check` on every push and pull request, and `main` should require its `check` job before merging. `check` is skipped only when the `changes` job reports documentation-only changes; if `changes` fails, `check` still runs. `.github/workflows/release.yml` releases on `v<version>` tags.
-- `README.md` lists every script and the documented exceptions.
+- This is a Blood package (`package.blood` + `.blood` files). Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
+- Run `blood check`, `blood lint` and `blood test` after edits (they auto-sync disk). `blood build -o otp` needs Clang 16+.
+- `package.blood` pins the toolchain. Bump it with `blood toolchain use <version>`, and update the version in `README.md`.
+- Keep symlinks out of the repository root: `blood` refuses to load a package that contains one. `CLAUDE.md` therefore imports this file instead of linking to it.
+- Test storage only on a throwaway keyring, never the user's own.
+- CI: `.github/workflows/ci.yml` runs those four commands on every push and pull request, and `main` requires its `check` job before merging. `check` is skipped only when the `changes` job reports documentation-only changes; if `changes` fails, `check` still runs.
+- There is no release workflow. Installed TypeScript binaries run `otp upgrade` against `/releases/latest`, so a Blood release there would replace them with one that cannot read their secrets.
 
 <!-- machine-memory:start -->
 <!-- machine-memory:version 8 remote -->
