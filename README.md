@@ -10,12 +10,12 @@ is unaudited.
 
 `otp` needs `secret-tool` (`libsecret-tools` on Debian and Ubuntu) to store secrets.
 
-The [v0.7.0 prerelease](https://github.com/jfalava/lazyotp/releases/tag/v0.7.0) has a binary for
+The [v0.7.1 prerelease](https://github.com/jfalava/lazyotp/releases/tag/v0.7.1) has a binary for
 Linux x64 with glibc 2.34 or newer:
 
 ```bash
-curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.0/otp-linux-x64.tar.gz
-curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.0/checksums.txt
+curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.1/otp-linux-x64.tar.gz
+curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.1/checksums.txt
 sha256sum -c checksums.txt && tar xzf otp-linux-x64.tar.gz
 ```
 
