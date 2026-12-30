@@ -6,7 +6,7 @@
 - Keep symlinks out of the repository root: `blood` refuses to load a package that contains one. `CLAUDE.md` therefore imports this file instead of linking to it.
 - Test storage only on a throwaway keyring, never the user's own.
 - CI: `.github/workflows/ci.yml` runs those four commands on every push and pull request, and `main` requires its `check` job before merging. `check` is skipped only when the `changes` job reports documentation-only changes; if `changes` fails, `check` still runs.
-- There is no release workflow. Installed TypeScript binaries run `otp upgrade` against `/releases/latest`, so a Blood release there would replace them with one that cannot read their secrets.
+- There is no release workflow. Publish Blood builds by hand, and only as prereleases, which GitHub never marks as latest. Installed TypeScript binaries run `otp upgrade` against `/releases/latest`, so a Blood release there would replace them with one that cannot read their secrets.
 
 <!-- machine-memory:start -->
 <!-- machine-memory:version 8 remote -->
