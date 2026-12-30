@@ -1,7 +1,7 @@
 # lazyotp
 
 `otp` generates one-time passwords and stores secrets in the Secret Service through libsecret's
-`secret-tool`. It is written in [Blood](https://github.com/anomalyco/blood) 0.0.26.
+`secret-tool`. It is written in [Blood](https://github.com/anomalyco/blood) 0.0.27.
 
 **Do not use it with real secrets.** This is an experiment: Blood is pre-alpha and its cryptography
 is unaudited.
