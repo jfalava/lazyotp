@@ -6,18 +6,30 @@
 **Do not use it with real secrets.** This is an experiment: Blood is pre-alpha and its cryptography
 is unaudited.
 
-## Build
+## Install
 
-You need Linux, Clang 16 or newer, and `secret-tool` (`libsecret-tools` on Debian and Ubuntu).
+`otp` needs `secret-tool` (`libsecret-tools` on Debian and Ubuntu) to store secrets.
+
+The [v0.7.0 prerelease](https://github.com/jfalava/lazyotp/releases/tag/v0.7.0) has a binary for
+Linux x64 with glibc 2.34 or newer:
+
+```bash
+curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.0/otp-linux-x64.tar.gz
+curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.0/checksums.txt
+sha256sum -c checksums.txt && tar xzf otp-linux-x64.tar.gz
+```
+
+Put `otp` on your `PATH`. It cannot upgrade itself, so download newer versions by hand.
+
+## Build from source
+
+You need Linux and Clang 16 or newer.
 
 ```bash
 curl -fsSL https://blood-lang.org/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood build -o otp
 ```
-
-Put `otp` on your `PATH`. There are no release binaries of this version, and `otp` cannot upgrade
-itself.
 
 ## Usage
 
