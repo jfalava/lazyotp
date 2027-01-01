@@ -1,6 +1,6 @@
 Package {
     name: "otp"
-    version: "0.7.1"
+    version: "0.7.2"
     entry: "otp.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
 }

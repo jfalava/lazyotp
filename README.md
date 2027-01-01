@@ -1,7 +1,7 @@
 # lazyotp
 
 `otp` generates one-time passwords and stores secrets in the Secret Service through libsecret's
-`secret-tool`. It is written in [Blood](https://github.com/anomalyco/blood) 0.0.28.
+`secret-tool`. It is written in [Blood](https://github.com/anomalyco/blood) 0.0.30.
 
 **Do not use it with real secrets.** This is an experiment: Blood is pre-alpha and its cryptography
 is unaudited.
@@ -10,12 +10,12 @@ is unaudited.
 
 `otp` needs `secret-tool` (`libsecret-tools` on Debian and Ubuntu) to store secrets.
 
-The [v0.7.1 prerelease](https://github.com/jfalava/lazyotp/releases/tag/v0.7.1) has a binary for
+The [v0.7.2 prerelease](https://github.com/jfalava/lazyotp/releases/tag/v0.7.2) has a binary for
 Linux x64 with glibc 2.34 or newer:
 
 ```bash
-curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.1/otp-linux-x64.tar.gz
-curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.1/checksums.txt
+curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.2/otp-linux-x64.tar.gz
+curl -fLO https://github.com/jfalava/lazyotp/releases/download/v0.7.2/checksums.txt
 sha256sum -c checksums.txt && tar xzf otp-linux-x64.tar.gz
 ```
 
