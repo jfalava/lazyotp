@@ -1,6 +1,6 @@
 namespace otp
 
-pub const VERSION: str = "0.7.1"
+pub const VERSION: str = "0.7.2"
 
 priv fn read_line() -> str needs { std.sys.Stdio, std.sys.Tty } fails { Refused } {
     if std.sys.Stdio.is_tty(0) {
